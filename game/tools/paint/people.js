@@ -1,6 +1,7 @@
 // Character atlases. Regions wrap around capsules and spheres: u=0 is the -x side, 0.25 the back,
 // 0.5 the +x side and 0.75 the front, so every wrapped region is tileable horizontally.
-// Runner clothes are painted in neutral tones and tinted at runtime by the character and cosmetic colours.
+// Hoodie, cap and uniform are painted in their own colours (owner fabrics when present); the runner's jeans are
+// neutral and tinted at runtime by the character colour. Cosmetic tints multiply over either.
 /* eslint-disable */
 ;(() => {
   const { rng, hash, smooth, mix, fbm, canvas, pixels, shade, rgb, css } = window.core
@@ -15,6 +16,16 @@
       const k = (1 - folds / 2 + folds * f[i]) * (1 - weave / 2 + weave * g[i]) * twill
       return [c[0] * k, c[1] * k, c[2] * k, c[3]]
     })
+  }
+  /** Fill a region with an owner fabric swatch scaled to a square tile; whole tiles across keep the wrap seamless. */
+  function swatch(ctx, [X, Y, w, h], img, tile) {
+    const t = canvas(tile, tile)
+    t.getContext('2d').drawImage(img, 0, 0, tile, tile)
+    ctx.save()
+    ctx.translate(X, Y)
+    ctx.fillStyle = ctx.createPattern(t, 'repeat')
+    ctx.fillRect(0, 0, w, h)
+    ctx.restore()
   }
   function fill(ctx, [X, Y, w, h], color) {
     ctx.fillStyle = typeof color === 'string' ? color : css(rgb(color))
@@ -125,15 +136,17 @@
     for (let k = 1; k <= 6; k++) stitch(ctx, X, Y + k * 8, X + w, Y + k * 8, 0.35)
   }
 
-  /** Runner: neutral hoodie, jeans and cap (tinted at runtime), white trainers with pink accents. */
+  /** Runner: navy hoodie, pink cap, neutral jeans (tinted at runtime), white trainers with pink accents. */
   window.paint.runner = () => {
     const c = canvas(P.size, P.size)
     const ctx = c.getContext('2d')
     const light = 0xdedad3
-    for (const k of ['torso', 'sleeve', 'hood']) fill(ctx, P[k], light)
-    fabric(ctx, P.torso, 201, 0.07, 0.2)
-    fabric(ctx, P.sleeve, 202, 0.07, 0.26)
-    fabric(ctx, P.hood, 203, 0.07, 0.2)
+    const knit = window.src?.hoodie
+    for (const k of ['torso', 'sleeve', 'hood']) knit ? swatch(ctx, P[k], knit, 128) : fill(ctx, P[k], 0x2a3768)
+    const folds = knit ? 0.5 : 1
+    fabric(ctx, P.torso, 201, 0.07 * folds, 0.2 * folds)
+    fabric(ctx, P.sleeve, 202, 0.07 * folds, 0.26 * folds)
+    fabric(ctx, P.hood, 203, 0.07 * folds, 0.2 * folds)
     const [tx, ty, tw, th] = P.torso
     seam(ctx, tx + 1, ty, th)
     seam(ctx, tx + tw / 2, ty, th)
@@ -201,8 +214,8 @@
     stitch(ctx, vx + 0.75 * vw, vy + 16, vx + 0.75 * vw, vy + 60, 0.55)
     skin(ctx, P.skin, 0xe5ad86)
     head(ctx, P.head, 0xe5ad86, 0x3b2a1e, 0.28, false)
-    fill(ctx, P.cap, light)
-    fill(ctx, P.brim, light)
+    const twill = window.src?.cap
+    for (const k of ['cap', 'brim']) twill ? swatch(ctx, P[k], twill, 128) : fill(ctx, P[k], 0xe2639a)
     crown(ctx, P.cap, 206)
     brim(ctx, P.brim, 207)
     // Trainers.
@@ -219,13 +232,15 @@
     return { runner: c }
   }
 
-  /** Chaser: stylised pixel-pattern uniform, olive cap, black boots, one small blue-yellow sleeve patch. */
+  /** Chaser: stylised pixel-pattern uniform and cap, coyote boots, one small blue-yellow sleeve patch. */
   window.paint.chaser = () => {
     const c = canvas(P.size, P.size)
     const ctx = c.getContext('2d')
     for (const [k, s] of [['torso', 301], ['sleeve', 302], ['hood', 303], ['pants', 304], ['pelvis', 305], ['cap', 306], ['brim', 307]]) {
-      camo(ctx, P[k], s)
-      fabric(ctx, P[k], s + 50, 0.08, k === 'pants' || k === 'torso' ? 0.24 : 0.18)
+      const tile = k === 'pants' ? 256 : 128
+      if (window.src?.pixel) swatch(ctx, P[k], window.src.pixel, tile)
+      else camo(ctx, P[k], s)
+      fabric(ctx, P[k], s + 50, 0.06, k === 'pants' || k === 'torso' ? 0.2 : 0.15)
     }
     const [tx, ty, tw, th] = P.torso
     seam(ctx, tx + 1, ty, th)
@@ -295,10 +310,10 @@
     const [ox, oy, ow, oh] = P.shoe
     const n = fbm(ow, oh, 8, 4, 3, 330)
     pixels(ctx, ox, oy, ow, oh, (x, y, i) => {
-      const v = 0.13 + 0.07 * n[i] + (y < 6 ? 0.04 : 0)
-      return [v, v * 0.97, v * 0.93]
+      const v = 0.42 + 0.12 * n[i] + (y < 6 ? 0.05 : 0)
+      return [v * 1.12, v * 0.92, v * 0.68]
     })
-    ctx.fillStyle = '#1b1b1b'
+    ctx.fillStyle = '#2a2520'
     ctx.fillRect(ox, oy + oh - 12, ow, 12)
     for (let k = 0; k < 7; k++) {
       ctx.fillStyle = 'rgba(120,115,100,0.6)'

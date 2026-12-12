@@ -12,7 +12,7 @@ const reg = (k: Key) => uv(L[k], L.size)
 /** Appearance switches of one role's photo look. */
 interface Spec {
   atlas: string
-  /** Clothes painted neutral and coloured by the character definition (cosmetic tints apply either way). */
+  /** Trousers painted neutral and coloured by the character definition (cosmetic tints apply to all clothes). */
   neutral: boolean
   hood: boolean
   patch: boolean
@@ -65,9 +65,9 @@ function build(parent: T.Object3D, design: Design, spec: Spec, map: T.Texture): 
   const make = (color: number, roughness = 0.9, side: T.Side = T.FrontSide) =>
     new T.MeshStandardMaterial({ map, color, roughness, side })
   const skin = make(0xffffff, 0.6),
-    outfit = make(tint('outfit') ?? (spec.neutral ? c.jacket : 0xffffff)),
+    outfit = make(tint('outfit') ?? 0xffffff),
     pants = make(spec.neutral ? c.pants : 0xffffff),
-    cap = make(tint('cap') ?? (spec.neutral ? c.hat : 0xffffff), 0.9, T.DoubleSide),
+    cap = make(tint('cap') ?? 0xffffff, 0.9, T.DoubleSide),
     shoes = make(tint('shoes') ?? 0xffffff, 0.7)
   const root = group(parent)
   const body = group(root, 0, 0.94)

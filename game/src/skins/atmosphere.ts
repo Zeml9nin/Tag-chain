@@ -66,20 +66,20 @@ export function skyDome(sky: (y: number) => T.Color) {
   mesh.frustumCulled = false
   return mesh
 }
-/** Matte-painting skyline: three layers and a cloud strip at both ends of the street, in one draw call. */
+/** Matte-painting skyline: a far layer, the city layer and a cloud strip at both ends of the street, in one draw call. */
 export function skyline(map: T.Texture) {
   const S = layout.skyline
   const m = new Mesher()
   const cards: [keyof typeof S, number, number, number][] = [
     ['clouds', 99, 170, 16],
     ['far', 97, 120, -1.5],
-    ['mid', 94, 96, -1.2],
-    ['near', 91, 76, -1],
+    ['city', 92, 96, -2],
   ]
   for (const dir of [-1, 1])
     for (const [name, dist, width, y0] of cards) {
       const r = uv(S[name] as number[], S.size)
-      const h = width / 4,
+      const [, , rw, rh] = S[name] as number[]
+      const h = (width * rh) / rw,
         z = dir * dist,
         x = (-dir * width) / 2
       // Facing the street centre from either end.
