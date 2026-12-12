@@ -5,6 +5,7 @@ const c = config.camera
 export class CameraDirector {
   private elapsed: number = c.duration
   private cooldown = 0
+  /** Subscribe to the run bus. Does nothing for the chaser or when camera motion is reduced. */
   constructor(bus: Bus, role: Role, reduced: boolean) {
     if (reduced || role !== 'runner') return
     const trigger = () => {
@@ -20,17 +21,21 @@ export class CameraDirector {
     })
     bus.on('caught', trigger)
   }
+  /** Advance the orbit and cooldown by real seconds. */
   update(seconds: number) {
     this.cooldown = Math.max(0, this.cooldown - seconds)
     this.elapsed = Math.min(c.duration, this.elapsed + seconds)
   }
+  /** True while an orbit is playing. */
   get active() {
     return this.elapsed < c.duration
   }
+  /** Orbit angle in radians, 0 when idle. */
   get angle() {
     const t = this.elapsed / c.duration
     return this.active ? 2 * Math.PI * t * t * (3 - 2 * t) : 0
   }
+  /** Simulation time scale: eases to the slow-motion value during an orbit, 1 otherwise. */
   get scale() {
     const t = Math.min(1, (this.elapsed / c.duration) * 8, (1 - this.elapsed / c.duration) * 8)
     return 1 - (1 - c.slow) * t * t * (3 - 2 * t)

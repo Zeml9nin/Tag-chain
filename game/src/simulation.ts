@@ -1,6 +1,6 @@
 import { config as c, limit } from './config'
 import { content } from './content'
-import type { MapTheme, Obstacle } from './registry'
+import type { Obstacle } from './registry'
 import type { Action, Events, Role } from './types'
 /** An absent obstacle denotes a coin. */
 export interface Item {
@@ -8,13 +8,13 @@ export interface Item {
   lane: number
   obstacle?: Obstacle
 }
-/** Generate once for both roles. */
-export function course(seed: number, theme: MapTheme) {
+/** Generate once for both roles. The course depends on the seed only, never on the city theme. */
+export function course(seed: number) {
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 4294967296
   }
-  const weights = Object.entries(theme.weights)
+  const weights = Object.entries(c.course)
   const total = weights.reduce((sum, [, w]) => sum + w, 0)
   const items: Item[] = []
   for (let z = c.firstRow; z < c.seconds * Math.max(...Object.values(c.speed)) + c.lead + 50; z += c.row) {
@@ -93,7 +93,9 @@ export function step(
     tick,
   })
   let result: Role | null = null
-  if (caught(runner, chaser)) {
+  // Passing through each other in one tick (e.g. a collision setback) also counts as a touch.
+  const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
+  if (caught(runner, chaser) || (crossed && runner.lane === chaser.lane)) {
     result = 'chaser'
     emit('caught', undefined)
   } else if (tick >= limit) result = 'runner'

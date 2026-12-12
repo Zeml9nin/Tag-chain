@@ -32,11 +32,13 @@ export class Bus {
     caught: new Set(),
     runEnded: new Set(),
   }
+  /** Subscribe. Returns a function that unsubscribes. */
   on<K extends keyof Events>(name: K, callback: (event: Events[K]) => void) {
     const set = this.listeners[name]
     set.add(callback)
     return () => set.delete(callback)
   }
+  /** Call every subscriber of the event in order. */
   emit<K extends keyof Events>(name: K, event: Events[K]) {
     this.listeners[name]?.forEach((fn) => fn(event))
   }
