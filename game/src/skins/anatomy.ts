@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 /** Unit head, looking down -Z. Project a portrait over the cheekbones; give the profile physical relief. */
-export function skull(cols = 18, rows = 14) {
+export function skull(cols = 24, rows = 18) {
   const g = new T.SphereGeometry(0.5, cols, rows)
   const p = g.getAttribute('position'),
     uv = g.getAttribute('uv')
