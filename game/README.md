@@ -31,7 +31,7 @@ The runner camera orbits on a cleared pink barrier, a gap drop of at least 1.5 m
 - `game/src/config.ts` contains gameplay tunables. Preserve v1 physics, content IDs, course generation and action semantics for reproducibility.
 - `game/src/render.ts`, `game/src/models.ts` and `game/src/street.ts` own graphics. Head, torso, feet and fx slots belong to each character. Flee-react and win-dance currently use run motion.
 - `game/src/camera.ts` and `game/src/ui.ts` subscribe to the run bus. Input and translated strings are separate.
-- `game/tests/game.test.ts` exercises both roles, simulation, storage, content resolution and camera timing.
+- `game/tests/game.test.ts` exercises both roles, simulation, storage, content resolution and camera timing. `game/tests/patch.test.ts` holds the patch-v1 regression tests, including a check that every export and public member has JSDoc.
 
 ## Recording contract
 
@@ -43,13 +43,13 @@ For v2, retain the v1 interface and change the migration input to a discriminate
 
 ## Add a cosmetic
 
-1. Export a typed Cosmetic from a definition file such as `game/src/berry.ts` with `{ id: 'berry', slot: 'cap', tint: 0xb12c82 }`.
+1. Export a typed Cosmetic, with a one-line JSDoc comment, from a definition file such as `game/src/berry.ts` with `{ id: 'berry', slot: 'cap', tint: 0xb12c82 }`.
 2. Import it in `game/src/content.ts` and register once with `content.cosmetics.register(berry)`.
 3. Equip it through `defaults.cap = 'berry'` after registration or set the cap ID on a new recording before load. Keep old IDs registered.
 
 ## Add a city map theme
 
-1. Export a MapTheme in a new definition file such as `game/src/lviv.ts`. Give it unique id and cityId values, a `name` in every language (`{ uk: 'Львів', en: 'Lviv' }`), a palette, nonempty building colours and supported props. A theme changes art only, never the course.
+1. Export a MapTheme, with a one-line JSDoc comment, in a new definition file such as `game/src/lviv.ts`. Give it unique id and cityId values, a `name` in every language (`{ uk: 'Львів', en: 'Lviv' }`), a palette, nonempty building colours and supported props. A theme changes art only, never the course.
 2. Import the definition in `game/src/content.ts` and call `content.themes.register(lviv)`.
 3. To make it the local player's city, add `home.theme = 'lviv-day'` after that line in `game/src/content.ts`. New recordings then carry it, and the menu shows its name. Switch roles to see the author's theme.
 
@@ -57,6 +57,6 @@ New obstacles reuse jump, slide or block rules. Register a definition with a sta
 
 ## Swap in a remote store
 
-1. Implement RecordingStore in `game/src/remote.ts`. Implement async save, list and pickOpponent with the same signatures. Return the opposite role. When the remote list has none, fall back to `scriptedRecordings()` from `game/src/recordings.ts`.
+1. Implement RecordingStore in `game/src/remote.ts`. Implement async save, list and pickOpponent with the same signatures, and give the class and each public member a JSDoc comment. Return the opposite role. When the remote list has none, fall back to `scriptedRecordings()` from `game/src/recordings.ts`.
 2. Pass every incoming item through `validate()` from `game/src/recordings.ts`, which checks the shape and migrates supported versions; skip items it rejects. Preserve input order, author metadata and seed.
 3. In `game/src/main.ts` import RemoteRecordingStore and replace the single store initializer. No changes to simulation, camera or UI are needed.
