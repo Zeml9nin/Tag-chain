@@ -123,6 +123,19 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           if (atlas) strip(atlas, -4, 4, 0.055, 0xffffff, [0.005, 0.756, 0.245, 0.994])
           for (let k = -3; k <= 3; k++) strip(paint, k - 0.3, k + 0.3, 0.064, 0xffffff)
         }
+        if (s.type.id === 'courtyard' && j % 36 === 0) {
+          box(2.2, 0.6, d + 6, 1.8, 1.2, 4.2, 0x444444)
+          box(-1.8, 0.4, d + 12, 0.8, 0.8, 2.4, 0x8b7355)
+        }
+        if (s.type.id === 'park' && j % 24 === 0) {
+          box(3.5, 1.2, d + 4, 0.3, 2.4, 0.3, 0x3a5a2a)
+          box(-2.8, 0.4, d + 8, 1.2, 0.8, 0.6, 0x6b5344)
+        }
+        if (s.type.id === 'underpass' && j % 18 === 0) {
+          box(0, 0.1, d + 3, 3.6, 0.2, 6, 0x222222)
+          box(1.5, 1.8, d + 6, 0.2, 3.6, 0.2, 0x444444)
+          box(-1.5, 1.8, d + 6, 0.2, 3.6, 0.2, 0x444444)
+        }
       }
     }
     for (const [mat, m] of surfaces) group.add(new T.Mesh(m.build(), mat))
