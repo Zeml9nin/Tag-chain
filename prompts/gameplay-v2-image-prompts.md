@@ -67,6 +67,35 @@ File: `icons-hud.jpg` (landscape 2720 x 1530)
 [style block, but replace "Photographic look" with: "Flat vector icon style, bold dark outlines, limited bright palette of green, yellow, blue and pink on a white rounded square each"] A sheet of eight simple icons in a 4 x 2 grid, evenly spaced, each centred on a flat magenta background cell: (1) a bundle of cash with a band; (2) a wallet with a banknote sticking out; (3) a hand passing banknotes to another hand; (4) an elderly woman's checked bag swinging; (5) a plain blank shield badge with an exclamation mark; (6) a circular arrow around a small person for a 360-degree camera turn; (7) a heart made of banknotes; (8) a stopwatch. No text anywhere.
 ```
 
+## 7. Route variety: environment sources
+
+Same shared style block. Files go to `game/assets-src/gameplay-v2/`.
+
+7a. `courtyard-atlas.jpg` (square, 2048 x 2048):
+```
+[style block] A square texture atlas in a 4 x 4 grid with thin black grid lines, each cell a flat, evenly lit, front-on photographic texture for a low-poly Ukrainian residential courtyard between Soviet-era apartment blocks: weathered grey panel-block wall, wall with small balconies and glazed loggias, stairwell entrance with a metal door and a canopy, painted brick base, peeling plaster, rusty metal garage doors, wooden fence, brick wall with ivy, concrete courtyard paving, cracked asphalt with a manhole, patch of grass with fallen leaves, playground sand, metal playground climbing frame texture, bench slats, laundry line with hung clothes. No people, no text, no brand names.
+```
+7b. `park-atlas.jpg` (square, 2048 x 2048):
+```
+[style block] A square texture atlas in a 4 x 4 grid with thin black grid lines, each cell a flat, evenly lit photographic texture for a low-poly city park: gravel path, paved park path with fallen leaves, short green lawn, long grass, flower bed, dark soil mulch, deciduous tree bark, chestnut leaves seen from the front, maple leaves in autumn colours, hedge, wooden park bench slats, painted green iron fence, stone border curb, small stone fountain wall, lamp post metal, wet leaves on pavement. No people, no text.
+```
+7c. `underpass-atlas.jpg` (square, 2048 x 2048):
+```
+[style block] A square texture atlas in a 4 x 4 grid with thin black grid lines, each cell a flat, evenly lit photographic texture for a low-poly pedestrian underpass: white and beige ceramic wall tiles with grime, dark floor tiles, concrete ceiling with fluorescent light panel, steel handrail, stair steps with a yellow edge strip, concrete stairwell wall with graffiti-free stains, kiosk shutter, advertising light box frame (empty), tunnel concrete column, drain grate, wet floor reflection, exit-sign plate (blank), ramp for strollers, warm light from above wall, cold light from ceiling panel. No people, no readable text.
+```
+7d. `road-crossing-atlas.jpg` (square, 2048 x 2048):
+```
+[style block] A square texture atlas in a 4 x 4 grid with thin black grid lines, each cell a flat, evenly lit photographic texture seen from directly above or front-on: zebra crossing stripes on asphalt, plain asphalt, asphalt with white lane line, asphalt with yellow line, kerb stone side, tram rail embedded in cobbles, manhole cover, traffic light pole, pedestrian light box (blank), road barrier, bollard, tactile paving for the blind, drain, pavement tiles with puddles, painted arrow, cobblestones. No cars, no people, no text.
+```
+7e. `ref-cars.jpg` (landscape 2720 x 1530):
+```
+[style block] A reference sheet on a flat magenta background: four generic everyday cars, each shown in side, front and back views, for low-poly modelling: a small grey hatchback, a white delivery van with no markings, a dark red sedan, a yellow city taxi with a blank roof sign. All without logos, badges or licence plate text. Even lighting, plain studio look.
+```
+7f. `ref-turn-vistas.jpg` (landscape 2720 x 1530):
+```
+[style block] Three wide street-level views in one image, side by side with thin black dividers, as seen by a runner: (left) a 90-degree street corner in a Ukrainian city with the road curving left between buildings; (middle) an entrance to a pedestrian underpass with stairs going down, in daylight; (right) a gap between two apartment blocks leading into a courtyard with parked cars. No people, no readable text, no logos.
+```
+
 ## Naming and delivery
 
 Upload the results in the chat; they are committed under `game/assets-src/gameplay-v2/` with exactly the names above. Expected files: `cash-sheet.jpg`, `ref-police-a.jpg`, `ref-police-b.jpg`, `ref-police-c.jpg`, `fabric-disguise.jpg`, `ref-granny-a.jpg`, `ref-granny-b.jpg`, `ref-woman-a.jpg`, `ref-woman-b.jpg`, `ref-actions.jpg`, `icons-hud.jpg`.
