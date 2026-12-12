@@ -1,5 +1,5 @@
 import { config as c, limit } from './config'
-import { content, defaults } from './content'
+import { content, defaults, home } from './content'
 import { advance, actor, course } from './simulation'
 import type { Action, Role, RunRecording, Slot } from './types'
 /** Add a version branch converting older fields before returning the current shape. */
@@ -24,8 +24,8 @@ export function create(role: Role, opponent?: RunRecording, seed = 1): RunRecord
     v: 1,
     role,
     seed: opponent?.seed ?? seed,
-    cityId: content.themes.get(c.authorTheme).cityId,
-    mapThemeId: c.authorTheme,
+    cityId: content.themes.get(home.theme).cityId,
+    mapThemeId: home.theme,
     cosmetics: { ...defaults },
     durationTicks: 0,
     inputs: [],

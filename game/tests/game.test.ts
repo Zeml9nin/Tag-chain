@@ -4,7 +4,7 @@ import { CameraDirector } from '../src/camera'
 import { Bus, type Action, type Role, type RunRecording } from '../src/types'
 import { create, load, LocalRecordingStore, migrate, reader } from '../src/recordings'
 import { actor, advance, caught, course, initial, step } from '../src/simulation'
-import { content } from '../src/content'
+import { content, home } from '../src/content'
 
 function local() {
   const data = new Map<string, string>()
@@ -190,4 +190,20 @@ it('replays a recording identically whichever city theme its run uses (F-06)', (
   expect(load(elsewhere).theme.palette).toEqual(art)
   expect(end(elsewhere)).toEqual(end(runner))
   expect(end(runner).runner.z).toBeCloseTo(a.z)
+})
+
+it('adds a home city from its definition and content.ts only (F-03b)', () => {
+  const kyiv = content.themes.get('kyiv-day')
+  expect(kyiv.name).toEqual({ uk: 'Київ', en: 'Kyiv' })
+  content.themes.register({ ...kyiv, id: 'f03-map', cityId: 'f03-city', name: { uk: 'Львів', en: 'Lviv' } })
+  const previous = home.theme
+  home.theme = 'f03-map'
+  try {
+    const r = create('runner')
+    expect([r.cityId, r.mapThemeId]).toEqual(['f03-city', 'f03-map'])
+    expect(load(r).theme.name.en).toBe('Lviv')
+  } finally {
+    home.theme = previous
+  }
+  expect(Object.keys(c)).not.toContain('authorTheme')
 })

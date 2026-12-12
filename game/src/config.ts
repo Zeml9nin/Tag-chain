@@ -1,7 +1,6 @@
 /** Simulation values are part of the v1 recording contract. Distances in metres. */
 export const config = {
   hz: 60,
-  authorTheme: 'kyiv-day',
   seconds: 60,
   lead: 8,
   lane: 2.4,

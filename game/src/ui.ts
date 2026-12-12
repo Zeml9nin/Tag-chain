@@ -1,8 +1,9 @@
-import { strings } from './strings'
+import { strings, type Lang } from './strings'
+import { content, home } from './content'
 import { config as c, limit } from './config'
 import type { Bus, Role } from './types'
 const main = document.querySelector('main')!
-let lang: keyof typeof strings = navigator.language.startsWith('uk') ? 'uk' : 'en'
+let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 /** Read motion preference at run start. */
 export function reduceMotion() {
@@ -21,7 +22,7 @@ export function menu(start: (role: Role) => void, error = false) {
   document.documentElement.lang = lang
   document.title = s.first + ' ' + s.second + ' • ' + s.name
   main.innerHTML = `
-    <header><b><i></i>${s.city}</b><button id="lang">${s.language}</button></header>
+    <header><b><i></i>${content.themes.get(home.theme).name[lang]}</b><button id="lang">${s.language}</button></header>
     <section><h1>${s.first} <em>${s.second}</em></h1>
     <strong>${error ? s.error : s.name}</strong></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
