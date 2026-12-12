@@ -18,8 +18,23 @@ export const defaults: Record<Slot, string> = {
 /** Theme of the local author's city, stamped on new recordings. Set after registering a theme. */
 export const home = { theme: 'kyiv-day' }
 for (const slot of Object.keys(defaults) as Slot[]) content.cosmetics.register({ slot, id: defaults[slot] })
-content.characters.register({ id: 'runner', jacket: 0x1558ee, pants: 0x20244c, hat: 0xff338c, pixel: false })
-content.characters.register({ id: 'chaser', jacket: 0x778451, pants: 0x465138, hat: 0x58683f, pixel: true })
+// Photo looks are separate chunks, downloaded only on the medium and high tiers.
+content.characters.register({
+  id: 'runner',
+  jacket: 0x1558ee,
+  pants: 0x20244c,
+  hat: 0xff338c,
+  pixel: false,
+  photo: () => import('./skins/people').then((m) => m.runner()),
+})
+content.characters.register({
+  id: 'chaser',
+  jacket: 0x778451,
+  pants: 0x465138,
+  hat: 0x58683f,
+  pixel: true,
+  photo: () => import('./skins/people').then((m) => m.chaser()),
+})
 content.obstacles.register({ id: 'rail', requires: 'J', special: false, color: 0xff5729 })
 content.obstacles.register({ id: 'star', requires: 'J', special: true, color: 0xec32bc })
 content.obstacles.register({ id: 'gate', requires: 'S', special: false, color: 0x2362ee })
@@ -31,4 +46,5 @@ content.themes.register({
   palette: { sky: 0x65ccff, road: 0x657298, leaves: 0x69bb47 },
   buildings: [0xffcd85, 0xf29778, 0x77cabc, 0xffdb9c, 0x93afd9],
   props: ['trees', 'flags', 'lights'],
+  photo: () => import('./skins/kyiv').then((m) => m.load()),
 })
