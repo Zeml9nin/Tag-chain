@@ -7,6 +7,33 @@ export function migrate(recording: RunRecording): RunRecording {
   if (recording.v === 1) return recording
   throw Error(String(recording.v))
 }
+const roles: unknown[] = ['runner', 'chaser']
+/** Check an untrusted value at a storage or network boundary and migrate it. Throws when it is not a recording. */
+export function validate(data: unknown): RunRecording {
+  if (typeof data !== 'object' || data === null) throw Error('recording')
+  const r = migrate(data as RunRecording)
+  const ok =
+    typeof r.seed === 'number' &&
+    roles.includes(r.role) &&
+    roles.includes(r.result) &&
+    typeof r.cityId === 'string' &&
+    typeof r.mapThemeId === 'string' &&
+    typeof r.cosmetics === 'object' &&
+    r.cosmetics !== null &&
+    Number.isInteger(r.durationTicks) &&
+    Array.isArray(r.inputs) &&
+    r.inputs.every(
+      (input, i) =>
+        Array.isArray(input) &&
+        Number.isInteger(input[0]) &&
+        input[0] >= (i ? r.inputs[i - 1][0] : 0) &&
+        ['L', 'R', 'J', 'S'].includes(input[1]),
+    ) &&
+    typeof r.meta?.rating === 'number' &&
+    typeof r.meta?.depth === 'number'
+  if (!ok) throw Error('recording')
+  return r
+}
 /** Resolve the author's city and equipment before starting the clock. */
 export function load(recording: RunRecording) {
   const theme = content.themes.get(recording.mapThemeId)
@@ -64,6 +91,10 @@ function scripted(role: Role, seed: number) {
   }
   return r
 }
+/** The five scripted recordings that make the game playable with an empty store. Any store can fall back to them. */
+export function scriptedRecordings() {
+  return [13, 27, 42, 56, 89].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
+}
 /** Asynchronous boundary shared by local and remote stores. */
 export interface RecordingStore {
   save(recording: RunRecording): Promise<void>
@@ -74,25 +105,37 @@ export interface RecordingStore {
 export class LocalRecordingStore implements RecordingStore {
   private key = 'tag-chain.v1'
   private turns = { runner: 0, chaser: 0 }
-  private bots = [13, 27, 42, 56, 89].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
+  private bots = scriptedRecordings()
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem'>) {}
-  private saved(): RunRecording[] {
-    const data: RunRecording[] = JSON.parse(this.storage.getItem(this.key) ?? '[]')
-    return data.map(migrate)
+  private parse(key: string): unknown[] {
+    try {
+      const data: unknown = JSON.parse(this.storage.getItem(key) ?? '[]')
+      return Array.isArray(data) ? data : []
+    } catch {
+      return []
+    }
+  }
+  /** Readable records with their storage index. Unreadable ones are skipped but kept in storage. */
+  private saved() {
+    return this.parse(this.key).flatMap((data, index) => {
+      try {
+        return [{ r: validate(data), index }]
+      } catch {
+        return []
+      }
+    })
   }
   async list() {
-    return [...this.saved(), ...this.bots]
+    return [...this.saved().map(({ r }) => r), ...this.bots]
   }
   async save(recording: RunRecording) {
-    this.storage.setItem(this.key, JSON.stringify([...this.saved(), recording]))
+    this.storage.setItem(this.key, JSON.stringify([...this.parse(this.key), recording]))
   }
   async pickOpponent(role: Role, rating: number) {
     // Appending keeps indices stable across sessions, including equal recordings.
     const usedKey = this.key + '.used'
-    const used = new Set<number>(JSON.parse(this.storage.getItem(usedKey) ?? '[]'))
-    const players = this.saved()
-      .map((r, index) => ({ r, index }))
-      .filter(({ r }) => r.role !== role)
+    const used = new Set(this.parse(usedKey))
+    const players = this.saved().filter(({ r }) => r.role !== role)
     const best = players.sort(
       (a, b) =>
         Number(used.has(a.index)) - Number(used.has(b.index)) ||

@@ -35,7 +35,7 @@ The runner camera orbits on a cleared pink barrier, a gap drop of at least 1.5 m
 
 ## Recording contract
 
-The store takes the local role and returns an opposite-role recording. It prefers unused player recordings, then nearest rating, then newest. If none exist it rotates scripted recordings. Local records are append-only under `tag-chain.v1`, with used indices in `tag-chain.v1.used`. Storage is per browser origin and subject to quota. A failed save is reported on the result screen.
+The store takes the local role and returns an opposite-role recording. It prefers unused player recordings, then nearest rating, then newest. If none exist it rotates scripted recordings. Local records are append-only under `tag-chain.v1`, with used indices in `tag-chain.v1.used`. Records that fail `validate()` (corrupt or from a newer version) are skipped but kept. Storage is per browser origin and subject to quota. A failed save is reported on the result screen.
 
 Tick zero is the first step. L, R, J and S mean left, right, jump and slide. Equal-tick actions keep insertion order. After the final action the opponent continues without new inputs. The result is the winning role. Depth zero identifies a scripted recording. A new recording carries the course seed, the author's own city, theme and cosmetic IDs. The opponent selects the current street. The course depends only on the seed, so a recording replays the same in any city. Kyiv is the only included city.
 
@@ -57,6 +57,6 @@ New obstacles reuse jump, slide or block rules. Register a definition with a sta
 
 ## Swap in a remote store
 
-1. Implement RecordingStore in `game/src/remote.ts`. Implement async save, list and pickOpponent with the same signatures. Return the opposite role and supply scripted recordings when the remote list is empty.
-2. Validate incoming JSON and migrate supported versions at the boundary. Preserve input order, author metadata and seed.
+1. Implement RecordingStore in `game/src/remote.ts`. Implement async save, list and pickOpponent with the same signatures. Return the opposite role. When the remote list has none, fall back to `scriptedRecordings()` from `game/src/recordings.ts`.
+2. Pass every incoming item through `validate()` from `game/src/recordings.ts`, which checks the shape and migrates supported versions; skip items it rejects. Preserve input order, author metadata and seed.
 3. In `game/src/main.ts` import RemoteRecordingStore and replace the single store initializer. No changes to simulation, camera or UI are needed.
