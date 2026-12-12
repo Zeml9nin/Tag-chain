@@ -42,7 +42,7 @@ All commands re-run in this session, Node 22, from `game/`.
 | Files under 250 lines | Largest: `tests/game.test.ts` 163, `models.ts` 145 |
 | No `any` | `grep -nw any` over `src` and `tests`: no match; no `@ts-` comments |
 | Runtime dependencies | `package.json`: only `three` |
-| Terminology, no "ghost" | `grep -rni ghost` (excluding `node_modules`, `.git`): only `ghostwhite`, a CSS colour name inside the bundled three.js in `game/dist` and `releases/TagChain.html`, plus this audit prompt. None in source or docs |
+| Terminology, no "ghost" | `grep -rni ghost` (excluding `node_modules`, `.git`): only `ghostwhite`, a CSS colour name inside the bundled three.js in `game/dist` and `releases/TagChain.html`, plus the audit prompt and this report, which name the check. None in source, tests, README or concept |
 | `releases/TagChain.zip` matches `game/` | `diff -r` of `src`, `tests`, `README.md`: identical |
 
 ## Findings
