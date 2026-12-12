@@ -88,7 +88,7 @@ function build(
   add(shirt(spec.patch), fabric, torso)
   const head = group(torso, 0, 0.62)
   add(capsule(0.065, 0.092, reg('skin')).translate(0, 0.045, 0), skin, head)
-  const face = new T.MeshBasicMaterial({ map: faces, color: faces ? 0xffffff : 0xe6aa85, toneMapped: false })
+  const face = new T.MeshBasicMaterial({ color: 0xe6aa85, toneMapped: false })
   add(
     portrait(spec.patch ? 1 : 0)
       .scale(0.221, 0.28, 0.238)
@@ -96,6 +96,14 @@ function build(
     face,
     head,
   )
+  // Procedural features instead of photo cut-out
+  const eye = new T.MeshBasicMaterial({ color: 0x1a1a1a })
+  for (const s of [-1, 1]) {
+    add(new T.SphereGeometry(0.018, 6, 4).translate(s * 0.045, 0.175, -0.12), eye, head)
+    add(new T.SphereGeometry(0.008, 4, 3).translate(s * 0.045, 0.178, -0.135), new T.MeshBasicMaterial({ color: 0xffffff }), head)
+  }
+  add(new T.SphereGeometry(0.015, 5, 3).scale(1, 0.6, 1.2).translate(0, 0.155, -0.125), new T.MeshBasicMaterial({ color: 0xc48a70 }), head) // nose
+  add(new T.BoxGeometry(0.04, 0.008, 0.01).translate(0, 0.14, -0.13), new T.MeshBasicMaterial({ color: 0x8a5a50 }), head) // mouth
   const hair = new T.MeshLambertMaterial({ color: 0x372721 })
   add(new T.SphereGeometry(1, 10, 7).scale(0.113, 0.124, 0.092).translate(0, 0.179, 0.037), hair, head)
   for (const s of [-1, 1])
