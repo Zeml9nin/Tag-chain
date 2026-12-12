@@ -38,7 +38,7 @@ export function render(designs: Record<Role, Design>, items: Item[], theme = des
     return look ? look.build(scene, designs[role], tier) : character(scene, designs[role])
   }
   const models = { runner: model('runner'), chaser: model('chaser') }
-  const cast=crowd(scene,items,!!photo,photo?.cash)
+  const cast=crowd(scene, items, !!photo, photo?.cash, photo?.cast)
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
