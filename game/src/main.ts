@@ -75,7 +75,12 @@ function title() {
       if (samples.length === 50) {
         const nav = navigator as Navigator & { deviceMemory?: number }
         const coarse = matchMedia('(pointer:coarse)').matches
-        detected = detect(median(samples.slice(10)), { memory: nav.deviceMemory, cores: nav.hardwareConcurrency, coarse, gpu: gpu(view.canvas) })
+        detected = detect(median(samples.slice(10)), {
+          memory: nav.deviceMemory,
+          cores: nav.hardwareConcurrency,
+          coarse,
+          gpu: gpu(view.canvas),
+        })
         ui.menu(start, false, graphics())
         prepare()
       }
@@ -121,6 +126,8 @@ async function start(role: Role) {
   try {
     const opponent = await store.pickOpponent(role, c.rating)
     const recording = create(role, opponent)
+    const balance = Number(localStorage.getItem('tag-chain.wallet.v2'))
+    recording.startWallet = Number.isSafeInteger(balance) && balance >= 0 ? balance : 0
     const author = load(recording),
       other = load(opponent)
     const designs = role === 'runner' ? { runner: author, chaser: other } : { runner: other, chaser: author }
@@ -149,7 +156,8 @@ function play(
   const pending: Action[] = []
   const detach = controls(view.canvas, (action) => pending.push(action))
   const read = reader(opponent)
-  let state = initial(),
+  const accounts = role === 'runner' ? [recording, opponent] : [opponent, recording]
+  let state = initial(accounts[0].startWallet, accounts[1].startWallet),
     last = performance.now(),
     accumulator = 0
   let saving: Promise<boolean> | undefined
@@ -165,14 +173,19 @@ function play(
       detach()
       recording.durationTicks = state.tick
       recording.result = state.result
-      saving = store.save(recording).then(
-        () => true,
-        () => false,
-      )
+      saving = store
+        .save(recording)
+        .then(() => {
+          localStorage.setItem('tag-chain.wallet.v2', String(state[role].wallet))
+        })
+        .then(
+          () => true,
+          () => false,
+        )
     }
   }
   function frame(now: number) {
-    const real = Math.min(c.frameLimit, (now - last) / 1000)
+    const real = Math.max(0, Math.min(c.frameLimit, (now - last) / 1000))
     const dt = debug.paused ? 0 : real * debug.timeScale
     last = now
     director.update(dt)
@@ -180,6 +193,12 @@ function play(
     while (accumulator >= 1 && !state.result) {
       tick()
       accumulator--
+    }
+    if (debug.on) {
+      debug.stats.tick = state.tick
+      debug.stats.angle = director.angle
+      debug.stats.scale = director.scale
+      debug.stats.active = director.active
     }
     view.frame(state, role, director.angle, dt)
     if (!state.result || director.active) requestAnimationFrame(frame)
@@ -190,7 +209,7 @@ function play(
         ui.result(
           role,
           recording.result,
-          a.coins,
+          a.wallet,
           a.z - (role === 'runner' ? c.lead : 0),
           recording.meta.depth,
           saved,

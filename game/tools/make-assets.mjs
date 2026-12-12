@@ -80,6 +80,7 @@ await page.evaluate(async (src) => {
 
 mkdirSync(out, { recursive: true })
 for (const f of readdirSync(out)) rmSync(join(out, f))
+await sharp(join(srcDir, 'gameplay-v2/cash-sheet.jpg')).resize(512, 512, { fit: 'fill' }).webp({ quality: 88 }).toFile(join(out, 'cash.webp'))
 if (preview) mkdirSync(preview, { recursive: true })
 const rows = []
 for (const [job, q] of Object.entries(jobs)) {
@@ -108,3 +109,5 @@ for (const [job, q] of Object.entries(jobs)) {
 }
 await browser.close()
 console.table(rows)
+// Officers' and pedestrians' atlas (owner swatches + painted patterns), written after the folder was cleared.
+await (await import('./make-cast.mjs')).makeCast(out, preview)

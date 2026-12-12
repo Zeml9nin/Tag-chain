@@ -1,24 +1,31 @@
-/** Simulation values are part of the v1 recording contract. Distances in metres. */
+/** Simulation values are part of the v2 recording contract. Distances in metres. */
 export const config = {
   hz: 60,
-  seconds: 60,
+  seconds: 40,
   lead: 6.5,
   lane: 2.4,
-  speed: { runner: 11, chaser: 11.1 },
+  speed: { runner: 11, chaser: 11.15 },
   catchDistance: 1.15,
   penalty: 3,
-  moveTicks: 45,
   row: 17,
   firstRow: 32,
   hitTicks: 18,
-  coinsPerRow: 4,
-  coinSpacing: 2,
-  botLead: 6,
+  bundle: 100,
+  /**
+   * Bundles per course: count min..max with these weights (mean 3, about $300 per 40 s run, so on average
+   * $1,000 takes at least 2 minutes of running), placed between first and last seconds, jitter is the share
+   * of each slot used for random placement (the rest keeps bundles at least 3.5 s apart).
+   */
+  cash: { min: 2, max: 4, weights: [0.2, 0.6, 0.2], first: 3, last: 38, jitter: 0.6 },
+  bribe: 1000,
+  grace: 2,
+  setback: 1.5,
+  stun: 3,
+  warning: 0.45,
+  botLead: 4,
   botSkip: 4,
   frameLimit: 0.1,
-  /** Obstacle weights for every course. Part of the v1 contract: changing them changes published courses. */
-  course: { rail: 3, gate: 3, box: 3, star: 2 },
-  camera: { cooldown: 8, duration: 1, slow: 0.25, sharp: 1.5, close: 2.1 },
+  camera: { cooldown: 5, duration: 1.6, slow: 0.25 },
   rating: 1000,
   swipe: 22,
   maxPixelRatio: 1.6,

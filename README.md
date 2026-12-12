@@ -16,7 +16,8 @@ Every finished run is saved and becomes the opponent of a later run, forming a *
 | `prompts/mvp.md` | The prompt used to generate the MVP |
 | `prompts/patch-v1.md` | Audit-then-patch prompt for the first version |
 | `docs/patch-v1-report.md` | Audit report template filled in before patching |
-| `game/` | The MVP (v1) project: TypeScript, Vite, three.js |
+| `game/` | The gameplay v2 project: TypeScript, Vite, three.js |
+| [Gameplay v2](docs/v2/report.md) | Balance, tests, budgets and camera evidence |
 | `releases/` | v1 as delivered: source dump, zip, standalone HTML |
 | `.github/workflows/ci.yml` | Install, test and build `game/` |
 

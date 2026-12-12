@@ -21,7 +21,7 @@ for (const slot of Object.keys(defaults) as Slot[]) content.cosmetics.register({
 // Photo looks are separate chunks, downloaded only on the medium and high tiers.
 content.characters.register({
   id: 'runner',
-  jacket: 0x1558ee,
+  jacket: 0x36bdfc,
   pants: 0x20244c,
   hat: 0xff338c,
   pixel: false,
@@ -35,10 +35,20 @@ content.characters.register({
   pixel: true,
   photo: () => import('./skins/people').then((m) => m.chaser()),
 })
-content.obstacles.register({ id: 'rail', requires: 'J', special: false, color: 0xff5729 })
-content.obstacles.register({ id: 'star', requires: 'J', special: true, color: 0xec32bc })
-content.obstacles.register({ id: 'gate', requires: 'S', special: false, color: 0x2362ee })
-content.obstacles.register({ id: 'box', requires: 'block', special: false, color: 0xdf472a })
+for (const [id, color] of [
+  ['leather', 0x2c3038],
+  ['cap', 0xb4a08a],
+  ['navy', 0x222b3c],
+] as const)
+  content.obstacles.register({ id, color, kind: 'officer' })
+for (const [id, color] of [
+  ['scarf', 0x3a4c4c],
+  ['beret', 0x6e4e40],
+  ['trench', 0xc8b296],
+  ['puffer', 0xbc2c3c],
+] as const)
+  content.obstacles.register({ id, color, kind: 'pedestrian' })
+content.obstacles.register({ id: 'bundle', kind: 'cash', color: 0x72be75 })
 content.themes.register({
   id: 'kyiv-day',
   cityId: 'kyiv',

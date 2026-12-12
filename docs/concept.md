@@ -9,8 +9,10 @@ The opponent is a recording of a previous run, replayed in the opposite role.
 Each finished run is saved as a recording and can be used as the opponent of a later run.
 
 ## Outcome rules
-- Chaser wins when it touches the runner: same lane and either |z distance| < `CATCH_DISTANCE` on the same tick, or the two pass each other during that tick (the sign of runner z - chaser z changes).
-- Runner wins when the timer (default 60 s) ends untouched.
+- Touch means a same-lane gap below 1.15 metres or a same-lane crossing within one tick.
+- A runner who cannot pay loses. Otherwise the price transfers to the chaser, doubles, and grants two seconds of immunity. The chaser loses 1.5 seconds of distance.
+- A runner still free at 40 seconds wins. Wallets persist. The opening price is $1,000.
+- Only the runner collects $100 bundles. Officers change lanes after a visible lean. A pedestrian intervention clears a lane for both roles.
 
 ## Characters
 - Runner: man in a hoodie and a pink cap.
@@ -18,13 +20,7 @@ Each finished run is saved as a recording and can be used as the opponent of a l
 - The small blue-yellow flag patch on the chaser's sleeve is intentional (owner decision, patch v1). It is not counted as insignia.
 
 ## Camera
-For the runner, a cinematic 360-degree orbit with slow motion fires on:
-1. a special obstacle cleared,
-2. a sharp drop in distance to the chaser,
-3. the chaser catching up.
-
-Cooldown 8 s, duration 0.6-1.2 s, time scale about 0.25. Input stays active.
-A "reduce camera motion" setting disables it.
+Both roles see a 1.6-second slow-motion orbit on near misses, help, payments and the result. Cooldown is five seconds between regular events. Reduced motion disables the effect.
 
 ## Setting
 Streets of Ukrainian cities: Lviv (cobblestones, trams), Kyiv (chestnuts, Khreshchatyk),
