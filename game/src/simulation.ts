@@ -1,74 +1,55 @@
 import { config as c, limit } from './config'
-import { content } from './content'
-import type { Obstacle } from './registry'
+import { generate, pose, type Item } from './world'
 import type { Action, Events, Role } from './types'
-/** An absent obstacle denotes a coin. */
-export interface Item {
-  z: number
-  lane: number
-  obstacle?: Obstacle
-}
-/** Generate once for both roles. The course depends on the seed only, never on the city theme. */
-export function course(seed: number) {
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-  const weights = Object.entries(c.course)
-  const total = weights.reduce((sum, [, w]) => sum + w, 0)
-  const items: Item[] = []
-  for (let z = c.firstRow; z < c.seconds * Math.max(...Object.values(c.speed)) + c.lead + 50; z += c.row) {
-    const safe = Math.floor(random() * 3) - 1
-    for (let lane = -1; lane <= 1; lane++) {
-      if (lane === safe) continue
-      let n = random() * total
-      const [id] = weights.find(([, w]) => (n -= w) < 0)!
-      items.push({ z, lane, obstacle: content.obstacles.get(id) })
-    }
-    for (let i = 0; i < c.coinsPerRow; i++) items.push({ lane: safe, z: z + c.coinSpacing * i })
-  }
-  return items
-}
-/** State measured at a tick boundary. */
-export function actor(z: number) {
-  return { z, lane: 0, coins: 0, next: 0, move: '' as '' | 'J' | 'S', remaining: 0, hit: 0 }
+/** Course encounters shared by both roles. */
+export type { Item } from './world'
+/** Build the current straight street segment. */
+export const course = generate
+/** State at a tick boundary. */
+export function actor(z: number, wallet = 0) {
+  return { z, wallet, lane: 0, next: 0, hit: 0, taken: 0 }
 }
 /** Independent progress through a shared course. */
 export type Actor = ReturnType<typeof actor>
-/** Initial state. */
-export function initial() {
-  return { runner: actor(c.lead), chaser: actor(0), tick: 0, result: null as Role | null }
+/** Supply both authors' starting balances when replaying. */
+export function initial(runner = 0, chaser = 0) {
+  return {
+    runner: actor(c.lead, runner),
+    chaser: actor(0, chaser),
+    tick: 0,
+    result: null as Role | null,
+    price: Number(c.bribe),
+    immuneUntil: 0,
+  }
 }
-/** Exact strict threshold, regardless of pose. */
+/** Strict proximity at one tick. */
 export function caught(a: Actor, b: Actor) {
   return a.lane === b.lane && Math.abs(a.z - b.z) < c.catchDistance
 }
 type Emit = <K extends keyof Events>(name: K, data: Events[K]) => void
-/** Advance an isolated actor. A collision costs distance once, without retrying the row. */
-export function advance(a: Actor, role: Role, actions: Action[], items: Item[], emit: Emit) {
-  if (a.remaining && !--a.remaining) a.move = ''
+/** Mutate a private actor copy. Passing a row consumes it even after a setback. */
+export function advance(a: Actor, role: Role, actions: Action[], items: Item[], emit: Emit, tick: number) {
   if (a.hit) a.hit--
   for (const action of actions) {
     if (action === 'L') a.lane = Math.max(-1, a.lane - 1)
-    else if (action === 'R') a.lane = Math.min(1, a.lane + 1)
-    else if (!a.move) {
-      a.move = action
-      a.remaining = c.moveTicks
-    }
+    if (action === 'R') a.lane = Math.min(1, a.lane + 1)
   }
   a.z += c.speed[role] / c.hz
-  while (a.next < items.length && items[a.next].z <= a.z) {
+  while (a.next < items.length && items[a.next].z <= a.z + 1e-9) {
     const item = items[a.next++]
-    if (item.lane !== a.lane) continue
-    if (!item.obstacle) a.coins++
-    else if (item.obstacle.requires === a.move) emit('obstacleCleared', { role, special: item.obstacle.special })
-    else {
+    if (item.obstacle.kind === 'cash') {
+      if (role === 'runner' && item.lane === a.lane) a.wallet += c.bundle
+      continue
+    }
+    const { lane, open } = pose(item, tick)
+    if (open) continue
+    if (lane === a.lane) {
       a.z -= c.penalty
       a.hit = c.hitTicks
-    }
+    } else if (Math.abs(lane - a.lane) === 1) emit('nearMiss', role)
   }
 }
-/** Pure transition. Events are returned so subscribers cannot alter the tick. */
+/** Pure 60 Hz transition. Event delivery happens after both actors have moved. */
 export function step(
   state: ReturnType<typeof initial>,
   items: Item[],
@@ -78,27 +59,42 @@ export function step(
   const events: ((emit: Emit) => void)[] = []
   const emit: Emit = (name, data) => events.push((send) => send(name, data))
   if (state.result) return { state, events }
-  const runner = { ...state.runner },
-    chaser = { ...state.chaser },
-    tick = state.tick + 1
-  const previous = Math.abs(runner.z - chaser.z)
-  advance(runner, 'runner', inputs.runner, items, emit)
-  advance(chaser, 'chaser', inputs.chaser, items, emit)
-  const player = role === 'runner' ? runner : chaser
+  const tick = state.tick + 1,
+    runner = { ...state.runner },
+    chaser = { ...state.chaser }
+  let { price, immuneUntil } = state
+  for (const item of items)
+    if (item.strike === tick) emit('help', item.helper?.id === 'scarf' || item.helper?.id === 'beret')
+  advance(runner, 'runner', inputs.runner, items, emit, tick)
+  advance(chaser, 'chaser', inputs.chaser, items, emit, tick)
+  let result: Role | null = null
+  const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
+  if (tick >= immuneUntil && (caught(runner, chaser) || (crossed && runner.lane === chaser.lane))) {
+    if (runner.wallet >= price) {
+      runner.wallet -= price
+      chaser.wallet += price
+      chaser.taken += price
+      immuneUntil = tick + c.grace * c.hz
+      chaser.z -= c.setback * c.speed.chaser
+      emit('bribe', price)
+      price *= 2
+    } else {
+      result = 'chaser'
+      emit('caught', undefined)
+    }
+  }
+  const a = role === 'runner' ? runner : chaser
   emit('distanceChanged', {
     gap: Math.abs(runner.z - chaser.z),
-    previous,
-    metres: player.z - (role === 'runner' ? c.lead : 0),
-    coins: player.coins,
+    previous: Math.abs(state.runner.z - state.chaser.z),
+    metres: Math.max(0, a.z - (role === 'runner' ? c.lead : 0)),
+    wallet: a.wallet,
+    price,
+    taken: chaser.taken,
+    hit: a.hit > 0,
     tick,
   })
-  let result: Role | null = null
-  // Passing through each other in one tick (e.g. a collision setback) also counts as a touch.
-  const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
-  if (caught(runner, chaser) || (crossed && runner.lane === chaser.lane)) {
-    result = 'chaser'
-    emit('caught', undefined)
-  } else if (tick >= limit) result = 'runner'
+  if (!result && tick >= limit) result = 'runner'
   if (result) emit('runEnded', result)
-  return { state: { runner, chaser, tick, result }, events, previous }
+  return { state: { runner, chaser, tick, result, price, immuneUntil }, events }
 }

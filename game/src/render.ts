@@ -1,3 +1,4 @@
+import {crowd} from './crowd'
 import * as T from 'three'
 import { character } from './models'
 import { street } from './street'
@@ -37,6 +38,7 @@ export function render(designs: Record<Role, Design>, items: Item[], theme = des
     return look ? look.build(scene, designs[role], tier) : character(scene, designs[role])
   }
   const models = { runner: model('runner'), chaser: model('chaser') }
+  const cast=crowd(scene,items,!!photo,photo?.cash)
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
@@ -74,7 +76,7 @@ export function render(designs: Record<Role, Design>, items: Item[], theme = des
     draw()
   }
   function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number) {
-    angle = debug.angle ?? angle
+    angle = (debug.angle ?? angle) % (2 * Math.PI)
     const player = state[role]
     for (const r of ['runner', 'chaser'] as const) {
       models[r].update(state[r], state.tick * 0.23, 1 - Math.exp(-22 * dt), state.result)
@@ -84,9 +86,10 @@ export function render(designs: Record<Role, Design>, items: Item[], theme = des
     const behind = player.z - state[other].z
     models[other].root.visible = angle !== 0 || behind < 0.25 || state[other].lane !== player.lane
     const arc = Math.sin(angle / 2)
-    const radius = 5.7 - 2.2 * arc
-    camera.position.set(x * 0.74 + Math.sin(angle) * radius, 3.05 + arc, -player.z + Math.cos(angle) * radius)
-    camera.lookAt(x * 0.78, 1.03, -player.z - 3.7 * (1 - arc))
+    const radius = 5.7 - 2.55 * Math.min(1,arc*2)
+    camera.position.set(x * 0.74 + Math.sin(angle) * radius, 3.05 - 1.18 * arc, -player.z + Math.cos(angle) * radius)
+    camera.lookAt(x * 0.78, 1.03, -player.z - 3.7 * (1 - Math.min(1,arc*3)))
+    cast(player.z,player.next,state.tick)
     built.update(player.z, player.next, state.tick / config.hz, camera)
     draw()
   }

@@ -1,7 +1,5 @@
-import * as T from 'three'
 import layout from './layout.json'
 import { Mesher, part, uv, type UV } from './kit'
-import type { Obstacle } from '../registry'
 
 const F = layout.facades,
   P = layout.props
@@ -137,47 +135,4 @@ export function props() {
     }
   }
   return m.build()
-}
-/** Obstacle meshes by rule: jump barriers (pink when special), slide gantries, red block hoardings. */
-export function obstacle(o: Obstacle) {
-  const m = new Mesher()
-  const metal = puv(P.metal)
-  if (o.requires === 'J') {
-    const panel = puv(o.special ? P.jumpPink : P.jumpOrange)
-    m.box(0, 0.5, 0, 2.0, 0.62, 0.05, metal, 0x9aa0a6, { front: panel, back: panel })
-    m.box(0, 0.85, 0, 2.06, 0.05, 0.06, metal, 0x8a9096)
-    for (const s of [-1, 1]) {
-      m.box(s * 1.0, 0.44, 0, 0.06, 0.88, 0.06, metal, 0x8a9096)
-      m.box(s * 1.0, 0.03, 0, 0.1, 0.06, 0.62, metal, 0x4d5157)
-    }
-  } else if (o.requires === 'S') {
-    const banner = puv(P.banner)
-    m.box(0, 1.63, 0, 2.0, 0.74, 0.04, metal, 0x2a55c0, { front: banner, back: banner })
-    m.box(0, 2.06, 0, 2.18, 0.08, 0.1, metal, 0x5a6068)
-    for (const s of [-1, 1]) {
-      m.box(s * 1.06, 1.05, 0, 0.09, 2.1, 0.09, metal, 0x5a6068)
-      m.box(s * 1.06, 0.04, 0, 0.3, 0.08, 0.5, metal, 0x3d4147)
-    }
-  } else {
-    const panel = puv(P.block)
-    m.box(0, 1.16, 0, 2.0, 2.22, 0.12, metal, 0xb0b4b8, { front: panel, back: panel })
-    for (const s of [-1, 1]) m.box(s * 0.7, 0.12, 0, 0.5, 0.24, 0.7, metal, 0x9a2a22)
-  }
-  return m.build()
-}
-/** A coin: a lathed disc with a raised rim, facing the camera. */
-export function coin() {
-  const profile = [
-    [0, 0.035],
-    [0.24, 0.035],
-    [0.255, 0.05],
-    [0.31, 0.05],
-    [0.33, 0.03],
-    [0.33, -0.03],
-    [0.31, -0.05],
-    [0.255, -0.05],
-    [0.24, -0.035],
-    [0, -0.035],
-  ].map(([x, y]) => new T.Vector2(x, y))
-  return new T.LatheGeometry(profile, 20).rotateX(Math.PI / 2)
 }

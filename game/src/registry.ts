@@ -35,12 +35,11 @@ export interface MapTheme {
   /** Optional photo look, downloaded only on the medium and high tiers. Lite always uses the fields above. */
   photo?: () => Promise<StreetLook>
 }
-/** A block can only be avoided by changing lanes. */
+/** Shared world definitions for both graphics tiers. */
 export interface Obstacle {
-  id: string
-  requires: 'J' | 'S' | 'block'
-  special: boolean
-  color: number
+ id:string
+ kind:'officer'|'pedestrian'|'cash'
+ color:number
 }
 /** Primitive character design. */
 export interface Character {

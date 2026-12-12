@@ -18,7 +18,10 @@ function local() {
 function play(opponent: RunRecording) {
   const read = reader(opponent)
   const items = course(opponent.seed)
-  let state = initial()
+  let state = initial(
+    opponent.role === 'runner' ? opponent.startWallet : 0,
+    opponent.role === 'chaser' ? opponent.startWallet : 0,
+  )
   const path = []
   while (!state.result) {
     const inputs = read(state.tick)
@@ -59,10 +62,10 @@ it('uses strict distance, either order, same lane, after both actions', () => {
   expect(step(state, [], { runner: ['R'], chaser: ['L'] }).state.result).toBe('runner')
   expect(a.lane).toBe(0)
 })
-it('ends at exactly 3600 ticks when the runner is out of reach', () => {
+it('ends at exactly 2400 ticks when the runner is out of reach', () => {
   let state = initial()
   while (!state.result) state = step(state, [], { runner: state.tick ? [] : ['R'], chaser: [] }).state
-  expect([state.tick, state.result]).toEqual([3600, 'runner'])
+  expect([state.tick, state.result]).toEqual([2400, 'runner'])
 })
 it('round trips a finished recording and selects it for the other role', async () => {
   const store = local()
@@ -88,33 +91,44 @@ it('round trips a finished recording and selects it for the other role', async (
   expect(create('chaser', saved).meta.depth).toBe(2)
   expect(load(saved).equipment).toHaveLength(5)
 })
-it('passes v1 through migrate and rejects unknown versions', () => {
+it('passes v2 through migrate and rejects unknown versions', () => {
   const r = create('runner')
   expect(migrate(r)).toBe(r)
-  expect(() => migrate({ ...r, v: 2 as 1 })).toThrow()
+  expect(() => migrate({ ...r, v: 3 as 2 })).toThrow()
 })
-it('clears only with the right action and delivers a special event', () => {
+it('dodges only by lane and delivers near misses', () => {
   const bus = new Bus(),
     camera = new CameraDirector(bus, 'runner', false)
-  for (const [id, action] of [
-    ['star', 'J'],
-    ['gate', 'S'],
-    ['box', 'J'],
-  ] as const) {
-    const items = [{ lane: 0, z: c.lead + 0.1, obstacle: content.obstacles.get(id) }]
+  const items = [{ lane: 0, z: c.lead + 0.1, obstacle: content.obstacles.get('navy') }]
+  for (const action of ['J', 'S', 'L', 'R'] as const) {
     const next = step(initial(), items, { runner: [action], chaser: [] })
     next.events.forEach((send) => send(bus.emit.bind(bus)))
-    expect(next.state.runner.hit > 0).toBe(id === 'box')
+    expect(next.state.runner.hit > 0).toBe(action === 'J' || action === 'S')
   }
   expect(camera.active).toBe(true)
 })
-const change = { tick: 1, metres: 0, coins: 0 }
 const triggers = [
-  (bus: Bus) => bus.emit('obstacleCleared', { role: 'runner', special: true }),
-  (bus: Bus) => bus.emit('distanceChanged', { ...change, previous: 7, gap: 4 }),
-  (bus: Bus) => bus.emit('distanceChanged', { ...change, previous: 2.11, gap: 2.1 }),
-  (bus: Bus) => bus.emit('caught', undefined),
+  (bus: Bus) => {
+    bus.emit('nearMiss', 'runner')
+    bus.emit('nearMiss', 'chaser')
+  },
+  (bus: Bus) => bus.emit('help', true),
+  (bus: Bus) => bus.emit('bribe', 1000),
+  (bus: Bus) => bus.emit('help', false),
 ]
+it('plays the final orbit for both roles even inside the event cooldown', () => {
+  for (const role of ['runner', 'chaser'] as const) {
+    const bus = new Bus(),
+      d = new CameraDirector(bus, role, false),
+      off = new CameraDirector(bus, role, true)
+    bus.emit('nearMiss', role === 'runner' ? 'chaser' : 'runner')
+    expect(d.active).toBe(false)
+    bus.emit('bribe', 1000)
+    d.update(2)
+    bus.emit('runEnded', 'runner')
+    expect([d.active, off.active]).toEqual([true, false])
+  }
+})
 it.each(triggers.map((trigger, i) => ({ trigger, i })))(
   'orbit $i eases, cools down and respects settings',
   ({ trigger }) => {
@@ -124,13 +138,14 @@ it.each(triggers.map((trigger, i) => ({ trigger, i })))(
       chaser = new CameraDirector(bus, 'chaser', false)
     trigger(bus)
     expect(director.active).toBe(true)
-    expect(reduced.active || chaser.active).toBe(false)
-    director.update(0.5)
+    expect(reduced.active).toBe(false)
+    expect(chaser.active).toBe(true)
+    director.update(0.8)
     expect(director.scale).toBe(0.25)
     expect(director.angle).toBeCloseTo(Math.PI)
-    director.update(0.49)
+    director.update(0.79)
     expect(director.angle).toBeCloseTo(2 * Math.PI)
-    director.update(7)
+    director.update(3.4)
     trigger(bus)
     expect(director.active).toBe(false)
     director.update(0.02)
@@ -158,6 +173,6 @@ it('resolves a different opponent city and cosmetic without changing local autho
   opponent.cosmetics.cap = 'test-cap'
   expect(load(opponent).theme.id).toBe('test-map')
   expect(load(opponent).theme.buildings).not.toEqual(theme.buildings)
-  expect(load(opponent).equipment.find(item => item.slot === 'cap')?.tint).toBe(0x112233)
+  expect(load(opponent).equipment.find((item) => item.slot === 'cap')?.tint).toBe(0x112233)
   expect(create('runner', opponent).cityId).toBe(localAuthor.cityId)
 })
