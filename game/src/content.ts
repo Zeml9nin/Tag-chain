@@ -1,0 +1,32 @@
+import { Registry, type Character, type Cosmetic, type MapTheme, type Obstacle } from './registry'
+import type { Slot } from './types'
+/** Single registration point for content packs. */
+export const content = {
+  characters: new Registry<Character>(),
+  cosmetics: new Registry<Cosmetic>(),
+  themes: new Registry<MapTheme>(),
+  obstacles: new Registry<Obstacle>(),
+}
+/** Default loadout for new authors. */
+export const defaults: Record<Slot, string> = {
+  cap: 'standard',
+  outfit: 'street',
+  shoes: 'trainers',
+  reaction: 'steady',
+  dance: 'stride',
+}
+for (const slot of Object.keys(defaults) as Slot[]) content.cosmetics.register({ slot, id: defaults[slot] })
+content.characters.register({ id: 'runner', jacket: 0x1558ee, pants: 0x20244c, hat: 0xff338c, pixel: false })
+content.characters.register({ id: 'chaser', jacket: 0x778451, pants: 0x465138, hat: 0x58683f, pixel: true })
+content.obstacles.register({ id: 'rail', requires: 'J', special: false, color: 0xff5729 })
+content.obstacles.register({ id: 'star', requires: 'J', special: true, color: 0xec32bc })
+content.obstacles.register({ id: 'gate', requires: 'S', special: false, color: 0x2362ee })
+content.obstacles.register({ id: 'box', requires: 'block', special: false, color: 0xdf472a })
+content.themes.register({
+  id: 'kyiv-day',
+  cityId: 'kyiv',
+  palette: { sky: 0x65ccff, road: 0x657298, leaves: 0x69bb47 },
+  buildings: [0xffcd85, 0xf29778, 0x77cabc, 0xffdb9c, 0x93afd9],
+  props: ['trees', 'flags', 'lights'],
+  weights: { rail: 3, gate: 3, box: 3, star: 2 },
+})
