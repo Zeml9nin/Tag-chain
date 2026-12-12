@@ -26,3 +26,5 @@ Rules as in `../README.md`: sources only, never copied into Vite `public/` or `d
 | `underpass-atlas.jpg` | Version 3 atlas, 4x4: wall tiles, floor tiles, ceiling light, handrail, stairs with yellow edge, stained concrete, kiosk shutter, empty light box, column, drain, wet floor, exit-sign box, ramp, warm lamp, cold lamp, tactile paving |
 | `road-crossing-atlas.jpg` | Version 3 atlas, 4x4: zebra, asphalt, white and yellow lines, kerb, tram rail in cobbles, manhole, traffic lights, barrier, bollard, tactile paving, drain, puddled paving, arrow, cobblestones |
 | `ref-underpass-stairs.jpg` | Version 3 reference: stairs into an underpass and the tunnel inside (real photographs of a real place; reference for modelling only) |
+| `ref-cars.jpg` | Version 3 reference: grey hatchback, white van, dark red sedan, yellow taxi, side/front/back. Plates are blank; shapes resemble real models, so model them generically |
+| `ref-turn-vistas.jpg` | Version 3 reference: street curve, underpass entrance with canopy, gap into a courtyard with parked cars. Look like real photographs of real places; reference for modelling only |
