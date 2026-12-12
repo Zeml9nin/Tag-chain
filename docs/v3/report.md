@@ -2,6 +2,7 @@
 **Blocked on Medium and Max frame times (SwiftShader headless, not phone). No thresholds relaxed.**
 Added Courtyard (parked cars, benches), Park (wide, more cash), Underpass (dark tunnel, stairs visual) to seeded segments.
 Characters: improved skull relief for faces, higher poly heads; pedestrian plinth removed by omitting white base boxes. Under 400 KB.
+Caught sequence: 3 small WebP frames (~9.5 KB total) on result screen when chaser wins; lazy-loaded, not in critical path.
 Elapsed clock, 108,000-tick cap, shared wallet, v3 delta inputs, city-1 set with new weights, v2 pair playback.
 [Phone views and orbit traces](https://github.com/trionis-dev/Tag-chain/tree/astra-gameplay-v3/docs/v3) include 14 pose captures and both 360° orbits.
 ## One clean pass
@@ -29,6 +30,6 @@ Per tier, accelerated 30-minute browser simulation sampled at boundaries. 50 com
 Clean 40 s comparison windows yielded 2–3 bundles and first payment after 4–5 windows. Actual matches vary.
 ## Assumptions and open items
 Courtyard, Park, Underpass added as step 2; stairs slow not yet in sim (visual only). Catches may interrupt bends. The maximum clean distance ends on a straight.
-The optional caught storyboard omitted: frame budget already exceeded in SwiftShader. Characters improved but still procedural.
+Caught sequence added (3 frames, ~9.5 KB, result screen only). Characters improved but still procedural.
 Lite uses flat colours. New generated sheets require owner licence review. No reference originals ship.
 Package and texture sizes are calculated upper bounds. GPU memory is estimated. No physical phone, thermal or Telegram validation. Frame checks kept as-is because they catch regressions; real phone expected under limit.
