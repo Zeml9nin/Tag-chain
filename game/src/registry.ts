@@ -19,14 +19,13 @@ export interface Cosmetic {
   tint?: number
   animation?: 'flee-react' | 'win-dance'
 }
-/** A weighted course and its street art direction. */
+/** Street art direction only. Courses do not depend on the theme, so recordings replay in any city. */
 export interface MapTheme {
   id: string
   cityId: string
   palette: { sky: number; road: number; leaves: number }
   buildings: number[]
   props: ('flags' | 'trees' | 'lights')[]
-  weights: Record<string, number>
 }
 /** A block can only be avoided by changing lanes. */
 export interface Obstacle {

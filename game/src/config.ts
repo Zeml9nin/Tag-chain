@@ -17,6 +17,8 @@ export const config = {
   botLead: 6,
   botSkip: 4,
   frameLimit: 0.1,
+  /** Obstacle weights for every course. Part of the v1 contract: changing them changes published courses. */
+  course: { rail: 3, gate: 3, box: 3, star: 2 },
   camera: { cooldown: 8, duration: 1, slow: 0.25, sharp: 1.5, close: 2.1 },
   rating: 1000,
   swipe: 22,
