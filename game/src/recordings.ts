@@ -106,6 +106,7 @@ export class LocalRecordingStore implements RecordingStore {
   private key = 'tag-chain.v1'
   private turns = { runner: 0, chaser: 0 }
   private bots = scriptedRecordings()
+  /** Storage is injected so tests can use memory. */
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem'>) {}
   private parse(key: string): unknown[] {
     try {
@@ -125,12 +126,15 @@ export class LocalRecordingStore implements RecordingStore {
       }
     })
   }
+  /** Readable saved recordings, then the scripted ones. */
   async list() {
     return [...this.saved().map(({ r }) => r), ...this.bots]
   }
+  /** Append a finished recording. */
   async save(recording: RunRecording) {
     this.storage.setItem(this.key, JSON.stringify([...this.parse(this.key), recording]))
   }
+  /** Pick an opposite-role recording, falling back to the scripted ones. */
   async pickOpponent(role: Role, rating: number) {
     // Appending keeps indices stable across sessions, including equal recordings.
     const usedKey = this.key + '.used'
