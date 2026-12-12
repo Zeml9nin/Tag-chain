@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "budget": "node tools/budget.mjs",
+    "assets": "node tools/make-assets.mjs",
+    "shots": "node tools/shots.mjs"
   },
   "dependencies": {
     "three": "0.180.0"
