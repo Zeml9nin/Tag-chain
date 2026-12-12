@@ -8,15 +8,17 @@ Make the run about reading people, not clearing objects: pick up cash, dodge pla
 ## Rules of the new game
 | Topic | Rule |
 |---|---|
-| Cash | Bundle = $100. About 20 per course (max $2,000), in the safe lane, every second row |
-| Bribe | Touch with wallet >= $1,000: pay, chaser gets the money, runner is immune ~2 s, chaser loses ~1.5 s. Repeatable. Not enough money: the run ends |
+| Cash | Bundle = $100, in the safe lane. Pacing: at most $1,000 (10 bundles) in any 120 s of running |
+| Bribe | Touch with wallet >= price: pay, chaser gets the money, runner is immune ~2 s, chaser loses ~1.5 s. Price starts at $1,000 and doubles after every payment (1,000, 2,000, 4,000). Not enough money: the run ends |
 | Officers | Sidestep across three lanes. Lane = function of (seed, officer, tick). A lean of 0.35 s or more before each move. Contact costs distance as today |
 | Grandmothers, women | Walk on the pavements. About one hit per four officers: a bag swing knocks an officer off the road, the lane is open for ~3 s. Visible from 20 m |
 | Controls | Left and right only. Jump and slide leave the game, stay in the recording alphabet |
 | Orbit | Both roles. Triggers: bribe, near miss, grandmother's hit, final result. 1.4 to 1.8 s, real slow motion, cooldown ~5 s |
 | Recordings | Format v2, storage key changes, v1 records skipped without a crash, bots regenerated |
 
-Open number: bribe price. $1,000 is assumed (10 bundles); one constant in `config.ts`.
+Owner decisions: price starts at $1,000 and doubles each time; $1,000 cannot be collected in under 2 minutes.
+
+**Conflict to settle:** a run lasts 60 s, so $1,000 would never be reachable in one run. Options: (1) run length 180 s, one constant (assumed in the prompt; about $1,500 per run, so one bribe for a clean run, the second at $2,000 is out of reach); (2) wallet carries between runs and enters the recording as starting cash (new recording field, more to build); (3) pacing of 60 s instead of 120 s. Default is (1) until the owner answers.
 
 ## Steps
 1. **Wait for the skin.** Merge PR #8 first. Both change the render code.
