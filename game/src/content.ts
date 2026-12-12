@@ -36,16 +36,16 @@ content.characters.register({
   photo: () => import('./skins/people').then((m) => m.chaser()),
 })
 for (const [id, color] of [
-  ['leather', 0x513429],
-  ['cap', 0xbda280],
-  ['navy', 0x263855],
+  ['leather', 0x2c3038],
+  ['cap', 0xb4a08a],
+  ['navy', 0x222b3c],
 ] as const)
   content.obstacles.register({ id, color, kind: 'officer' })
 for (const [id, color] of [
-  ['scarf', 0x166463],
-  ['beret', 0x88513a],
-  ['trench', 0xe8c299],
-  ['puffer', 0xe63342],
+  ['scarf', 0x3a4c4c],
+  ['beret', 0x6e4e40],
+  ['trench', 0xc8b296],
+  ['puffer', 0xbc2c3c],
 ] as const)
   content.obstacles.register({ id, color, kind: 'pedestrian' })
 content.obstacles.register({ id: 'bundle', kind: 'cash', color: 0x72be75 })

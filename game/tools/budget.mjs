@@ -28,7 +28,8 @@ const limits = {
 }
 /** Images of the Kyiv photo theme and of the two characters (names before the hash). Atlases may be 1024 px. */
 const themeImages = ['asphalt', 'asphalt_n', 'paving', 'paving_n', 'facades', 'props', 'skyline', 'cash']
-const characterImages = ['runner', 'chaser']
+/** `cast` is the officers' and pedestrians' fabric atlas: counted with the characters. */
+const characterImages = ['runner', 'chaser', 'cast']
 const atlases = ['facades', 'props', 'skyline', 'runner', 'chaser']
 /** Runtime textures made in code on the photo tiers: blob shadow 64x64 and a 64 px PMREM environment (upper bound). */
 const runtimeTextures = 1 * MB

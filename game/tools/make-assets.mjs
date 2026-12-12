@@ -109,3 +109,5 @@ for (const [job, q] of Object.entries(jobs)) {
 }
 await browser.close()
 console.table(rows)
+// Officers' and pedestrians' atlas (owner swatches + painted patterns), written after the folder was cleared.
+await (await import('./make-cast.mjs')).makeCast(out, preview)
