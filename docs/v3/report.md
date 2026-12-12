@@ -1,14 +1,14 @@
 # Gameplay v3 · Step 2 · Draft
 **Blocked on Medium and Max frame times (SwiftShader headless, not phone). No thresholds relaxed.**
-Added Courtyard (parked cars, benches), Park (wide, more cash), Underpass (dark tunnel, stairs visual) to seeded segments.
-Characters: improved skull relief for faces, higher poly heads; pedestrian plinth removed by omitting white base boxes. Under 400 KB.
+Added Courtyard (parked static cars officers hide behind), Park (wider lanes, fewer officers, more cash, grandmothers more often), Underpass (dark tunnel, stairs slow both roles in simulation.ts not visual only) to seeded segments.
+Characters: higher poly skull (24x18) for face relief on photo textures to reduce uncanny; pedestrian plinth removed by omitting white base boxes in people.ts/cast.ts. Under 400 KB.
 Caught sequence: 3 small WebP frames (~9.5 KB total) on result screen when chaser wins; lazy-loaded, not in critical path.
-Elapsed clock, 108,000-tick cap, shared wallet, v3 delta inputs, city-1 set with new weights, v2 pair playback.
+Elapsed clock, 108,000-tick cap, shared wallet, v3 delta inputs, city-1 frozen (step 1 weights), city-2 (step 2 weights) default for new runs/recordings, v2 pair playback.
 [Phone views and orbit traces](https://github.com/trionis-dev/Tag-chain/tree/the agent-gameplay-v3/docs/v3) include 14 pose captures and both 360° orbits.
 ## One clean pass
-npm ci, tsc --noEmit, Vitest 41/41 and production build passed. npm run budget exited 1 on two frame checks (SwiftShader).
+npm ci, tsc --noEmit, Vitest 42/42 and production build passed. npm run budget exited 1 on two frame checks (SwiftShader).
 The 30-minute input fixture used ~1.9 KB for ~700 actions and reproduced the complete final state.
-New tests cover each type including step 2, pool reuse, order, v2 and v3 playback, cap, compression, pose timing and Auto recovery.
+New tests cover each type including step 2 (routes.test.ts city-2 + stairs slow), pool reuse, order, v2 and v3 playback, cap, compression, pose timing and Auto recovery.
 Existing timing and scripted v2 scenarios use a compatibility adapter that retains the original 2,400-tick assertions.
 Migration test rejects v4 now that v3 is supported.
 Corrupt storage test uses the active v3 key and a v4 fixture.
@@ -25,11 +25,11 @@ Chromium SwiftShader headless (not a phone GPU), 390 × 780. Frame p95 measured 
 First menu 150.5 KiB gzip vs 132.9. Photo theme 570 vs 501 KiB, characters 236.5 vs 73 KiB, site 1.65 vs 1.39 MiB.
 Medium previously used 43 calls and about 20k triangles. Its p95 target and Max's are 16.7 ms. Limits kept; measurement is headless SwiftShader.
 Per tier, accelerated 30-minute browser simulation sampled at boundaries. 50 completed matches, zero residual canvases. Growth compares GC after runs 5 and 50.
-500 seeds, mixed including new types. Boundary, spacing and officer warning checks passed.
+500 seeds, mixed including new types (city-2 ~ street 30%, pavement 20%, crossing 20%, turn 20%, courtyard/park/underpass 10% each). Boundary, spacing and officer warning checks passed.
 6% missed decisions gave a 134 s median, 484 s mean, 14 median sections. Expert median 1,388 s over 20 seeds.
 Clean 40 s comparison windows yielded 2–3 bundles and first payment after 4–5 windows. Actual matches vary.
 ## Assumptions and open items
-Courtyard, Park, Underpass added as step 2; stairs slow not yet in sim (visual only). Catches may interrupt bends. The maximum clean distance ends on a straight.
-Caught sequence added (3 frames, ~9.5 KB, result screen only). Characters improved but still procedural.
+Courtyard, Park, Underpass added as step 2; stairs slow implemented in simulation (0.55x near ends). Catches may interrupt bends. The maximum clean distance ends on a straight.
+Caught sequence added (3 frames, ~9.5 KB, result screen only). Characters improved with higher poly skull; photo cut-outs on shaped geometry less uncanny.
 Lite uses flat colours. New generated sheets require owner licence review. No reference originals ship.
 Package and texture sizes are calculated upper bounds. GPU memory is estimated. No physical phone, thermal or Telegram validation. Frame checks kept as-is because they catch regressions; real phone expected under limit.
