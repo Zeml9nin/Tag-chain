@@ -15,6 +15,7 @@ Each finished run is saved as a recording and can be used as the opponent of a l
 ## Characters
 - Runner: man in a hoodie and a pink cap.
 - Chaser: man in a pixel-pattern uniform (stylised, no real insignia).
+- The small blue-yellow flag patch on the chaser's sleeve is intentional (owner decision, patch v1). It is not counted as insignia.
 
 ## Camera
 For the runner, a cinematic 360-degree orbit with slow motion fires on:

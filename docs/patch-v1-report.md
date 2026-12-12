@@ -1,6 +1,8 @@
 # Patch v1 report
 
-Filled in during Phase 1 of `prompts/patch-v1-opus-5.5.md`. Audited commit `76aba25` (main). No file under `game/` was changed. Throwaway checks ran in a scratch copy of `game/` outside the repo.
+Filled in during Phase 1 of `prompts/patch-v1-opus-5.5.md`. Audited commit `76aba25` (main). Phase 1 changed no file under `game/`. Throwaway checks ran in a scratch copy of `game/` outside the repo.
+
+Phase 2 ran after the owner's "go" (relayed by the orchestrating session, with the decisions listed under Phase 2 results). Its commits are on `claude/audit-v1`, not `patch/v1` as the prompt says: this session may push only to `claude/audit-v1`, so the patch rides in the same draft PR as the audit.
 
 ## Run
 
@@ -48,7 +50,7 @@ All commands re-run in this session, Node 22, from `game/`.
 | ID | Requirement (source) | Status | Evidence | Severity | Fix size |
 |----|----------------------|--------|----------|----------|----------|
 | F-01 | Camera triggers and 8 s cooldown (prompts/mvp-astra-6.3.md, MVP scope 6) | pass | **Pre-filled evidence corrected:** `tests/game.test.ts` has 12 tests, not 8, and five of them cover `CameraDirector`: `game.test.ts:97-111` (special obstacle event from a real `step`) and `:112-141` (all trigger types, 7.99 s no retrigger, 8.01 s retrigger, eased angle, scale 0.25, reduce on, chaser role). A scratch test also feeds real `step()` events into the director: special cleared, 3 m collision drop and the 2.1 m close-in each trigger it. Browser: orbits observed more than 8 s apart, none with reduce on | — | — |
-| F-02 | No real insignia on characters (docs/concept.md, Characters) | fail (visual) | `models.ts:98-101` adds a blue (`0x1374ea`) over yellow (`0xffd632`) patch to each chaser sleeve: a Ukrainian flag on a military-style uniform. Visible in the menu screenshot. The white mark on the cap front (`models.ts:58`) is shared with the runner and reads as a logo. Owner decision: remove the patch or keep it on purpose | minor | S |
+| F-02 | No real insignia on characters (docs/concept.md, Characters) | accepted by owner (Phase 2) | `models.ts:98-101` adds a blue (`0x1374ea`) over yellow (`0xffd632`) patch to each chaser sleeve: a Ukrainian flag on a military-style uniform. Visible in the menu screenshot. The white mark on the cap front (`models.ts:58`) is shared with the runner and reads as a logo. Owner decision: remove the patch or keep it on purpose | minor | S |
 | F-03a | README guide: add a cosmetic in 3 steps or fewer, no core file (acceptance) | pass | Followed literally in a scratch copy: new `src/berry.ts`, plus import, register and `defaults.cap = 'berry'` in `content.ts` (the registration file). `tsc`, 12/12 tests and build pass; new recordings carry `cap: 'berry'` and `load()` resolves the tint. Side effect not stated in the guide: changing `defaults` also re-dresses all five scripted recordings | — | — |
 | F-03b | README guide: add a city map theme in 4 steps or fewer, no core file (acceptance) | fail | Followed literally: compiles, tests and build pass, but step 4 edits `config.ts:4` (`authorTheme`) and both tables in `strings.ts:7,36`, which are core files. The title city is a fixed string, not derived from the theme, so it shows the author's city while the street comes from the opponent's city. Following this guide also triggers F-06 | major | M |
 | F-03c | README guide: swap in a remote store in 3 steps or fewer (acceptance) | partial | Step 1 says to "supply scripted recordings when the remote list is empty", but `scripted()` is not exported (`recordings.ts:45`); importing it fails with `TS2459`. It works without core edits only through a workaround: a `LocalRecordingStore` on in-memory storage as the fallback. Step 2 says "validate incoming JSON", but no validator exists and `migrate` does no shape check. With the workaround: 2 files (`remote.ts` new, one line in `main.ts:11`), `tsc` and build pass | minor | S |
@@ -64,21 +66,21 @@ All commands re-run in this session, Node 22, from `game/`.
 
 ## Acceptance checklist status (docs/acceptance.md)
 
-| Item | Status |
-|------|--------|
-| `npm install && npm run dev` starts the game | pass |
-| `npm test` passes | pass (12/12) |
-| Playable as runner on first launch | pass |
-| Playable as chaser on first launch | pass (see F-08 on balance) |
-| A finished run is saved and usable as an opponent | pass |
-| Slow-motion 360 effect on all three triggers, 8 s cooldown | pass (F-01) |
-| Reduce camera motion disables the effect | pass |
-| All UI text from uk and en tables | fail, minor (F-10) |
-| Add a cosmetic per README, no core file | pass (F-03a) |
-| Add a city map theme per README, no core file | fail (F-03b, F-06) |
-| Swap in a remote store per README | partial (F-03c) |
-| Recording format has `v`, `cityId`, `mapThemeId`, `cosmetics` | pass |
-| Simulation deterministic | pass |
+| Item | Phase 1 | After Phase 2 (evidence) |
+|------|---------|--------------------------|
+| `npm install && npm run dev` starts the game | pass | pass (`npm ci` exit 0; build exit 0; preview served and played) |
+| `npm test` passes | pass (12/12) | pass (19/19 in 2 files) |
+| Playable as runner on first launch | pass | pass (browser runs; matchups below) |
+| Playable as chaser on first launch | pass (see F-08 on balance) | pass (browser chaser run won at tick 249; a clean chaser can now beat a clean runner) |
+| A finished run is saved and usable as an opponent | pass | pass (chain link 1 -> 2 in the browser; saved recordings replay exactly in Node) |
+| Slow-motion 360 effect on all three triggers, 8 s cooldown | pass (F-01) | pass (camera code unchanged; 5 camera tests pass) |
+| Reduce camera motion disables the effect | pass | pass |
+| All UI text from uk and en tables | fail, minor (F-10) | pass (`ui.ts` is ASCII-only, enforced by test) |
+| Add a cosmetic per README, no core file | pass (F-03a) | pass (re-followed: 2 files, `berry.ts` + `content.ts`; tsc, 19/19, build) |
+| Add a city map theme per README, no core file | fail (F-03b, F-06) | pass (re-followed: 3 steps, `lviv.ts` + `content.ts`; tsc, 19/19, build; new recordings and the menu use Lviv) |
+| Swap in a remote store per README | partial (F-03c) | pass (re-followed: `remote.ts` + one line in `main.ts`, using `scriptedRecordings()` and `validate()`; tsc, 19/19, build) |
+| Recording format has `v`, `cityId`, `mapThemeId`, `cosmetics` | pass | pass (format unchanged, still `v: 1`) |
+| Simulation deterministic | pass | pass (unchanged tests; Kyiv courses byte-identical to v1 for 56 seeds) |
 
 ## Contradictions and better-than-spec choices
 
@@ -104,5 +106,39 @@ Fix blockers and majors first. There are no blockers. Each commit adds a test th
 
 ## Phase 2 results
 
+Owner decisions received with the "go": F-06 option (b), theme changes art only and the format stays v1; F-02 keep the sleeve patch; F-07 catch on crossing; F-08 tune speed and/or lead; F-03b, F-03c, F-09, F-10, F-11 as planned; F-12 stays documented; F-05 stays unverified.
+
+Final checks on the last commit, from `game/`: `npm ci` exit 0; `npx tsc --noEmit` exit 0; `npm test` 19/19 passed (`game.test.ts` 12, `patch.test.ts` 7); `npm run build` exit 0, JS 497.61 kB, gzip 129.08 kB. Browser (same script as Phase 1): menu shows "Kyiv" / "Київ" from the theme, HUD starts at 6.5 m, three runs saved (runner win at 60 s with orbits, runner caught at tick 526, chaser win at tick 249 for chain link 2), 0 canvases left after each run, no console errors. The three recordings replay in Node to the same results. No source file exceeds 250 lines (largest `recordings.ts` 157); no `any`; no "ghost".
+
 | ID | Status after patch | Test added | Before / after evidence |
 |----|--------------------|------------|-------------------------|
+| F-01 | pass (no change) | — | Camera code untouched; its 5 tests still pass |
+| F-02 | accepted by owner | — | Sleeve patch kept on purpose. `docs/concept.md` Characters now says so, so later audits do not flag it |
+| F-03a | pass (no change) | — | Guide re-followed after all commits: passes |
+| F-03b | fixed (`1dbdf42`) | `patch.test.ts` "adds a home city from its definition and content.ts only (F-03b)" | Before: `expected undefined to deeply equal { uk: 'Київ', en: 'Kyiv' }` (1 failed, 13 passed). After: passes. The home city is `home.theme` in `content.ts` (no more `config.authorTheme`); each MapTheme carries `name: { uk, en }` and the menu shows it, so `strings.ts` has no city. Guide 2 is 3 steps touching only the new file and `content.ts` |
+| F-03c | fixed (`b3c86db`) | `patch.test.ts` "exports scripted recordings and a validator for other stores (F-03c)" | Before: `scriptedRecordings is not a function`. After: passes; `scriptedRecordings()` and `validate()` are exported and guide 3 uses them |
+| F-04 | pass (no change) | — | — |
+| F-05 | unverified | — | Still needs a physical phone |
+| F-06 | fixed (`706ebf8`) | `patch.test.ts` "replays a recording identically whichever city theme its run uses (F-06)"; cross-city test in `game.test.ts` now registers a theme with different buildings | Before: `TypeError: Cannot read properties of undefined (reading 'weights')`, because `course()` needed a theme and drew obstacle types from its weights (Phase 1 scratch test: a 45 m replay difference). After: passes; `course(seed)` uses `config.course` with the former Kyiv weights. All Kyiv courses are identical to v1 (byte-for-byte for 56 seeds, including the five bot seeds), so existing recordings replay unchanged. `MapTheme.weights` was removed, which departs from the spec's "MapTheme ... obstacle weights" by the owner's choice |
+| F-07 | fixed (`146c49d`) | `patch.test.ts` "catches when a setback moves the runner past the chaser in the same lane (F-07)" | Before: `expected null to be 'chaser'` (runner 10.0, chaser 8.5, collision). After: passes; the same crossing in different lanes is still no catch. `docs/concept.md` and the README describe the new rule |
+| F-08 | fixed (`afb01bd`) | `patch.test.ts` "lets a clean chaser catch a clean runner before the timer, but not one that is set back (F-08)" | Before: `expected 68.5 to be less than 60`. After: passes. Numbers below |
+| F-09 | fixed (`b3c86db`) | `patch.test.ts` "skips unreadable stored records instead of blocking every run (F-09)" | Before: `Error: 2` thrown from `migrate`. After: passes; a newer-version record is skipped but kept on save, and corrupt JSON falls back to the scripted recordings |
+| F-10 | fixed (`9241843`) | `patch.test.ts` "keeps UI text in the string tables and documents every export (F-10, F-11)" | Before: `ui.ts` failed the ASCII-only check (`•`, `🟡`, ideographic spaces). After: passes; `dot`, `coin`, `sep` are in both tables |
+| F-11 | fixed (`9241843`, `bb9ec3c`) | same test | Before (with the check in place): 15 undocumented public members. After: passes. The three README guides now ask for a JSDoc line, because a literal run without one fails this test |
+| F-12 | open, documented (owner) | — | No change, as decided |
+
+**F-08 numbers.** The lead went from 8 m to 6.5 m. Speeds (runner 11, chaser 11.1 m/s), the catch distance and the 3 m setback are unchanged.
+
+| | Before (lead 8) | After (lead 6.5) |
+|---|---|---|
+| Closing rate | 0.10 m/s | 0.10 m/s |
+| Clean runner vs clean chaser, same lane | runner always wins: catch would need 68.5 s | chaser catches at 53.5 s (tick 3210) on all five bot courses |
+| Clean chaser after one 3 m collision vs clean runner | runner wins | runner wins (needs 83.5 s) |
+| Clean chaser vs a clean runner that leaves the coin lane after 40 s and jumps or slides its obstacles | — | runner escapes on seed 27; caught at 45.3-55.9 s on the others |
+| Clean runner vs chaser bots 13, 42, 89 | runner wins all | runner wins all |
+| Idle runner vs chaser bots | wins vs 13, 89; caught by 42 at 8.8 s | same |
+| Clean chaser vs runner bots 27, 56 | caught at 11.6 s, 10.0 s | caught at 11.6 s, 10.1 s |
+
+Scripted recordings: the three chaser recordings are unchanged. The two runner recordings (seeds 27 and 56) are regenerated from the new start, so their input ticks shift slightly. Replaying the old runner-bot inputs under the new lead gives the same distances (645.0 m and 636.0 m), but runner recordings saved by v1 players start 1.5 m further back and can, in general, meet obstacles differently. Speed was not changed because a speed change would make every saved recording drift over the whole run.
+
+Remaining: F-05 (needs a device) and F-12 (owner keeps it documented).
