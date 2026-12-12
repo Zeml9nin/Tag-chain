@@ -4,7 +4,8 @@ import { config as c, limit } from '../src/config'
 import { content, home } from '../src/content'
 import { create, load, LocalRecordingStore, reader, scriptedRecordings, validate } from '../src/recordings'
 import { actor, advance, course, initial, step } from '../src/simulation'
-import type { Action, RunRecording } from '../src/types'
+import { steer } from '../src/bot'
+import type { RunRecording } from '../src/types'
 
 function local() {
   const data = new Map<string, string>()
@@ -17,15 +18,10 @@ it('replays a recording identically whichever city theme its run uses (F-06)', (
   const runner = create('runner', undefined, 21)
   const items = course(runner.seed)
   const a = actor(c.lead)
-  // Answer every lane-0 obstacle with the action it needs, so the path depends on obstacle types.
-  const ahead = items.filter((item) => item.lane === 0 && item.obstacle && item.obstacle.requires !== 'block')
-  let k = 0
   for (let tick = 0; tick < limit; tick++) {
-    while (ahead[k] && ahead[k].z < a.z) k++
-    const actions: Action[] = []
-    if (ahead[k] && ahead[k].z - a.z < 3 && !a.move) actions.push(ahead[k++].obstacle!.requires as Action)
+    const actions = steer(a, 'runner', items, tick + 1)
     for (const action of actions) runner.inputs.push([tick, action])
-    advance(a, 'runner', actions, items, () => {})
+    advance(a, 'runner', actions, items, () => {}, tick + 1)
   }
   const elsewhere: RunRecording = { ...runner, cityId: 'f06-city', mapThemeId: 'f06-map' }
   const end = (r: RunRecording) => {
@@ -62,23 +58,23 @@ it('exports scripted recordings and a validator for other stores (F-03c)', async
   expect(bots.map((r) => r.role).sort()).toEqual(['chaser', 'chaser', 'chaser', 'runner', 'runner'])
   const r = create('runner')
   expect(validate(JSON.parse(JSON.stringify(r)))).toEqual(r)
-  for (const bad of [null, { v: 1 }, { ...r, inputs: [[0, 'X']] }, { ...r, role: 'tagger' }, { ...r, v: 2 }])
+  for (const bad of [null, { v: 1 }, { ...r, inputs: [[0, 'X']] }, { ...r, role: 'tagger' }, { ...r, v: 3 }])
     expect(() => validate(bad)).toThrow()
 })
 it('skips unreadable stored records instead of blocking every run (F-09)', async () => {
-  const future = { ...create('runner', undefined, 7), v: 2 }
-  const data = new Map([['tag-chain.v1', JSON.stringify([future])]])
+  const future = { ...create('runner', undefined, 7), v: 3 }
+  const data = new Map([['tag-chain.v2', JSON.stringify([future])]])
   const store = new LocalRecordingStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) })
   expect((await store.pickOpponent('chaser', 1000)).meta.depth).toBe(0)
   await store.save(create('runner', undefined, 9))
-  expect(JSON.parse(data.get('tag-chain.v1')!)).toHaveLength(2)
+  expect(JSON.parse(data.get('tag-chain.v2')!)).toHaveLength(2)
   expect((await store.pickOpponent('chaser', 1000)).seed).toBe(9)
-  data.set('tag-chain.v1', '{bad')
+  data.set('tag-chain.v2', '{bad')
   expect((await store.pickOpponent('runner', 1000)).meta.depth).toBe(0)
 })
 
 it('catches when a setback moves the runner past the chaser in the same lane (F-07)', () => {
-  const box = content.obstacles.get('box')
+  const box = content.obstacles.get('leather')
   const items = [{ z: 10.1, lane: 0, obstacle: box }]
   const state = { ...initial(), runner: actor(10), chaser: { ...actor(8.5), next: 1 } }
   const next = step(state, items, { runner: [], chaser: [] }).state

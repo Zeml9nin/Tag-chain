@@ -8,6 +8,6 @@ export const debug = {
   angle: null as number | null,
   paused: false,
   timeScale: 1,
-  stats: { calls: 0, triangles: 0, textures: 0, frames: [] as number[], tier: 'lite' as string },
+  stats: { tick:0,angle:0,scale:1,active:false,calls: 0, triangles: 0, textures: 0, frames: [] as number[], tier: 'lite' as string },
 }
 if (debug.on) Object.assign(globalThis, { tagChain: debug })

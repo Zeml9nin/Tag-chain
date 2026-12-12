@@ -1,7 +1,6 @@
 import * as T from 'three'
 import { Blocks } from './models'
-import { config } from './config'
-import type { MapTheme, Obstacle } from './registry'
+import type { MapTheme } from './registry'
 import type { Item } from './simulation'
 const white = 0xfff7df,
   ink = 0x344263
@@ -52,64 +51,13 @@ function district(theme: MapTheme) {
   }
   return b
 }
-function barrier(o: Obstacle) {
-  const b = new Blocks(),
-    gate = o.requires === 'S',
-    block = o.requires === 'block'
-  const y = gate ? 1.62 : block ? 1.14 : 0.48
-  b.add(0, y, 0, 2, block ? 2.28 : 0.76, 0.44, o.color)
-  for (const s of [-1, 1]) {
-    b.add(s * 0.9, y / 2, 0, 0.13, y, 0.3, ink)
-    b.add(
-      block ? 0 : s * 0.32,
-      y,
-      0.24,
-      0.13,
-      block ? 1.24 : 0.56,
-      0.04,
-      white,
-      block ? s * 0.56 : s * (gate ? -0.85 : 0.85),
-    )
-    b.add(s * 0.89, y, 0.24, 0.1, 0.59, 0.04, white)
-  }
-  return b
-}
-/** Reuse the same street along the route. Share obstacle geometry by definition. */
+/** Recycle the two street sections around the player. */
 export function street(scene: T.Scene, theme: MapTheme, items: Item[]) {
   const chunk = district(theme).build(scene)
   const second = chunk.clone()
   scene.add(second)
-  const prototypes = new Map<string, T.InstancedMesh>()
-  const gold = new T.Mesh(
-    new T.CylinderGeometry(0.33, 0.33, 0.1, 12),
-    new T.MeshBasicMaterial({ color: 0xffce14 }),
-  )
-  gold.rotation.x = Math.PI / 2
-  const centre = new T.Mesh(
-    new T.CylinderGeometry(0.235, 0.235, 0.12, 12),
-    new T.MeshBasicMaterial({ color: 0xff9a00 }),
-  )
-  gold.add(centre)
-  const shine = new T.Mesh(new T.BoxGeometry(0.07, 0.14, 0.29), new T.MeshBasicMaterial({ color: white }))
-  gold.add(shine)
-  const objects = items.map(({ lane, z, obstacle }) => {
-    let mesh: T.Object3D
-    if (obstacle) {
-      const base = prototypes.get(obstacle.id)
-      mesh = base ? base.clone() : barrier(obstacle).build(scene)
-      if (!base) prototypes.set(obstacle.id, mesh as T.InstancedMesh)
-    } else mesh = gold.clone()
-    scene.add(mesh)
-    mesh.position.set(lane * config.lane, obstacle ? 0 : 0.92, -z)
-    return mesh
-  })
   return (z: number, next: number, time: number) => {
     chunk.position.z = -120 * Math.round(z / 120)
     second.position.z = chunk.position.z + (z + chunk.position.z > 0 ? -120 : 120)
-    objects.forEach((mesh, i) => {
-      const dz = items[i].z - z
-      mesh.visible = i >= next && dz < 65 && dz > -2
-      if (mesh.visible && !items[i].obstacle) mesh.rotation.z = time * 3
-    })
   }
 }

@@ -12,18 +12,13 @@ The build is served below `/Tag-chain/` (GitHub Pages). For another host or path
 
 ## Play
 
-Choose Runner to escape for 60 simulation seconds or Chaser to tag the runner. The runner starts 6.5 m ahead and the chaser is 0.1 m/s faster, so a chaser that never collides reaches a runner that never collides after about 53.5 s; every collision costs 3 m, and a runner in another lane when the chaser passes escapes. Switch roles after a result to face a previous player's recording. Retry keeps your role. The language switch on the title screen toggles Ukrainian and English.
+Choose Runner to escape for 40 simulation seconds or Chaser to tag the runner. Switch lanes with left/right arrows, A/D, or a sideways swipe. Watch the officer's lean and amber chevron before a sidestep. A hit costs 3 m. Pedestrians sometimes swing a bag, clearing a lane for both players for 3 seconds.
 
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| Change lanes | Left/right arrows or A/D | Swipe sideways |
-| Jump orange or pink barriers | Up, W or Space | Swipe up |
-| Slide under blue gates | Down or S | Swipe down |
-| Avoid red X blocks | Change lanes | Swipe sideways |
+The runner can collect three $100 bundles. On the first touch, a runner with $1,000 automatically pays the chaser, gains two seconds of immunity and sets the chaser back by 1.5 seconds of travel. Each payment doubles the next price. Insufficient funds end the run. The local wallet carries over, while the price resets. A touch requires matching lanes and a gap below 1.15 m or a same-tick crossing.
 
-Coins mark safe lanes. A collision costs three metres. A catch requires equal lanes after both characters move and either an absolute gap strictly below 1.15 m or the two passing each other during that tick. A catch on the last tick wins for the chaser. The HUD shows the absolute gap, including after a pass.
+Both roles see an eased 1.6 s orbit for close passes, payments, pedestrian help and the result. Events share five seconds of cooldown. A final turn can bypass that cooldown. Reduce camera motion disables turns and time scaling.
 
-The runner camera orbits on a cleared pink barrier, a gap drop of at least 1.5 m in one tick, or the chaser closing to 2.1 m or catching the runner. A one-second orbit uses an eased quarter-speed interval with an eight-second real-time cooldown from its start. Inputs stay active during play. A final orbit can finish after the winning tick. Reduce camera motion disables the orbit and time scaling.
+Run `npm run balance -- --all` for per-seed data. After building, `npm run orbit` uses Playwright and Chromium like the budget tool. It records both roles and captures four views under `docs/v2/`. See [the report](../docs/v2/report.md).
 
 ## Graphics tiers
 
@@ -39,8 +34,8 @@ No tier uses real-time shadow maps, SSAO or bloom. The game starts in lite, so t
 
 - `game/src/main.ts` owns the run, recording store, fixed-step accumulator and teardown.
 - `game/src/simulation.ts` generates a seeded course and returns the next state with ordered event dispatches. Each actor has an independent item cursor. The public step never mutates its inputs.
-- `game/src/types.ts` defines events and the v1 JSON contract. `game/src/recordings.ts` resolves content, builds five scripted recordings, reads ordered action pairs and implements storage.
-- `game/src/config.ts` contains gameplay tunables. Preserve v1 physics, content IDs, course generation and action semantics for reproducibility.
+- `game/src/types.ts` defines events and the v2 JSON contract. `game/src/recordings.ts` resolves content, builds five scripted recordings, reads ordered action pairs and implements storage.
+- `game/src/config.ts` contains gameplay tunables. Preserve v2 physics, content IDs, course generation and action semantics for reproducibility.
 - `game/src/render.ts`, `game/src/models.ts` and `game/src/street.ts` own graphics. Head, torso, feet and fx slots belong to each character. Flee-react and win-dance currently use run motion.
 - `game/src/tier.ts` detects and stores the tier; `game/src/photo.ts` loads a theme's and both characters' photo looks and tracks download progress; `game/src/look.ts` holds the look contracts. `game/src/skins/` contains the Kyiv photo look (`kyiv.ts`, `kyiv-geometry.ts`, `atmosphere.ts`), the photo characters (`people.ts`, `poses.ts`), texture loading and mesh helpers (`kit.ts`), the atlas layout (`layout.json`) and the generated images (`assets/`, see `game/ASSETS.md`). `game/tools/` holds the texture painter, budget and screenshot scripts.
 - `game/src/camera.ts` and `game/src/ui.ts` subscribe to the run bus. Input and translated strings are separate.
@@ -48,11 +43,11 @@ No tier uses real-time shadow maps, SSAO or bloom. The game starts in lite, so t
 
 ## Recording contract
 
-The store takes the local role and returns an opposite-role recording. It prefers unused player recordings, then nearest rating, then newest. If none exist it rotates scripted recordings. Local records are append-only under `tag-chain.v1`, with used indices in `tag-chain.v1.used`. Records that fail `validate()` (corrupt or from a newer version) are skipped but kept. Storage is per browser origin and subject to quota. A failed save is reported on the result screen.
+The store takes the local role and returns an opposite-role recording. It prefers unused player recordings, then nearest rating, then newest. If none exist it rotates scripted recordings. Local records are append-only under `tag-chain.v2`, with used indices in `tag-chain.v2.used`. Records that fail `validate()` (corrupt or from a newer version) are skipped but kept. Storage is per browser origin and subject to quota. A failed save is reported on the result screen.
 
-Tick zero is the first step. L, R, J and S mean left, right, jump and slide. Equal-tick actions keep insertion order. After the final action the opponent continues without new inputs. The result is the winning role. Depth zero identifies a scripted recording. A new recording carries the course seed, the author's own city, theme and cosmetic IDs. The opponent selects the current street. The course depends only on the seed, so a recording replays the same in any city. Kyiv is the only included city.
+Tick zero is the first step. L and R change lane. Legacy J and S are parsed and ignored. Equal-tick actions keep insertion order. After the final action the opponent continues without new inputs. The result is the winning role. Depth zero identifies a scripted recording. A new recording carries the course seed, the author's own city, theme and cosmetic IDs. The opponent selects the current street. The course depends only on the seed, so a recording replays the same in any city. Kyiv is the only included city.
 
-For v2, retain the v1 interface and change the migration input to a discriminated union. Switch on v, convert older fields explicitly, and pass the current version through. Reject unknown versions. If physics change, retain a version-specific simulation for older inputs and add a fixed-path regression test.
+Version 2 adds startWallet. The local author starts from `tag-chain.wallet.v2`, the opponent from its recording. The same pair of recordings on the same seed reproduces the same transfers. The store leaves v1 keys untouched and rejects v1 data in v2. For future versions, use an explicit version branch and version the simulation if rules change.
 
 ## Add a cosmetic
 
@@ -70,10 +65,10 @@ For v2, retain the v1 interface and change the migration input to a discriminate
 
 1. Add the city's MapTheme as in the guide above (lite always works with it).
 2. Paint or add its images: copy the Kyiv painters in `game/tools/paint/street.js` to new painter names (or replace their output with CC0 photos, recorded in `game/ASSETS.md`), add the names to the `jobs` list in `game/tools/make-assets.mjs` and the `themeImages` list in `game/tools/budget.mjs`, then run `npm run assets`.
-3. Add `game/src/skins/lviv.ts` exporting `load(): Promise<StreetLook>` (with a one-line JSDoc comment); the simplest start is a copy of `skins/kyiv.ts` that loads your image names. Obstacles must keep their rule colours (orange or pink jump, blue slide, red block).
+3. Add `game/src/skins/lviv.ts` exporting `load(): Promise<StreetLook>` (with a one-line JSDoc comment); the simplest start is a copy of `skins/kyiv.ts` that loads your image names.
 4. In the theme definition add `photo: () => import('./skins/lviv').then((m) => m.load())`. It is downloaded only on the photo tiers; run `npm run build && npm run budget`.
 
-New obstacles reuse jump, slide or block rules. Register a definition with a stable ID. Course weights live in `config.course` and are part of the v1 contract: adding an obstacle there changes every published course, so it needs a new recording version. Character definitions set role colours and pattern. The two role IDs are fixed in this MVP.
+Register officers, pedestrians and bundles with stable IDs in content.ts. The shared course and crowd are independent of street art. Keep authored maps compatible with the same seeded schedule.
 
 ## Swap in a remote store
 

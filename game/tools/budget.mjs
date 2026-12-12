@@ -27,7 +27,7 @@ const limits = {
   calls: 120,
 }
 /** Images of the Kyiv photo theme and of the two characters (names before the hash). Atlases may be 1024 px. */
-const themeImages = ['asphalt', 'asphalt_n', 'paving', 'paving_n', 'facades', 'props', 'skyline']
+const themeImages = ['asphalt', 'asphalt_n', 'paving', 'paving_n', 'facades', 'props', 'skyline', 'cash']
 const characterImages = ['runner', 'chaser']
 const atlases = ['facades', 'props', 'skyline', 'runner', 'chaser']
 /** Runtime textures made in code on the photo tiers: blob shadow 64x64 and a 64 px PMREM environment (upper bound). */
@@ -79,6 +79,7 @@ function imageBytes(names) {
 const jsBytes = (keys) => keys.reduce((s, k) => s + gz(manifest[k].file), 0)
 const theme = jsBytes(themeChunks) + imageBytes(themeImages)
 const characters = jsBytes(characterChunks) + imageBytes(characterImages)
+check("New gameplay art", imageBytes(["cash"]), 300 * KB)
 const criticalBytes = criticalFiles.reduce((s, f) => s + gz(f), 0)
 check('Kyiv photo theme, transferred', theme, limits.theme)
 check('Both characters, transferred', characters, limits.characters)
