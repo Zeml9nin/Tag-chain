@@ -32,3 +32,7 @@ Every finished run is saved and becomes the opponent of a later run, forming a *
 ## Terminology
 
 Use only: **recording**, **opponent**, **runner**, **chaser**, **chain**.
+
+## Licence and contributing
+
+The code is shared under the PolyForm Shield License 1.0.0 (see `LICENSE`). The look and sound of the game are kept as the project's signature (see `ASSETS-LICENSE.md`). Contributions are welcome: see `CONTRIBUTING.md` and `CLA.md`.
