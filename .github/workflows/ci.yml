@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for a delivered project
+        id: has
+        working-directory: .
+        run: |
+          if [ -f game/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; echo "No game/package.json yet, skipping."; fi
+      - uses: actions/setup-node@v4
+        if: steps.has.outputs.present == 'true'
+        with:
+          node-version: 22
+      - name: Install
+        if: steps.has.outputs.present == 'true'
+        run: npm install
+      - name: Test
+        if: steps.has.outputs.present == 'true'
+        run: npm test
+      - name: Build
+        if: steps.has.outputs.present == 'true'
+        run: npm run build
