@@ -1,6 +1,6 @@
 # Gameplay v3 prompt: varied routes (works for Opus 5.5 or Astra 6.3, medium effort)
 
-Run only after gameplay v2 is merged to `main` (the world model it builds on comes from v2). Design in plain words: `docs/gameplay-v2-plan.md`, section "Added: varied routes". Do the rollout in two pull requests: step 1 types Street, Pavement, Crossing, Turn; step 2 types Courtyard, Park, Underpass. Start with step 1 unless told otherwise.
+Run only after gameplay v2 (PR #11, branch `astra-gameplay-v2`) is merged to `main`; it builds on the world model from v2. Design in plain words: `docs/gameplay-v2-plan.md`, section "Added: varied routes". Do the rollout in two pull requests: step 1 types Street, Pavement, Crossing, Turn; step 2 types Courtyard, Park, Underpass. Start with step 1 unless told otherwise.
 
 ```
 Make the route of "Tag Chain" (repository trionis-dev/Tag-chain, `game/`, TypeScript strict, Vite, three.js, Vitest) vary along the run instead of always being a straight two-way street. The reader is the repository owner, who will play it on a phone and read the diff. Read first: `docs/gameplay-v2-plan.md`, `docs/concept.md`, `game/README.md`, `game/ASSETS.md`, `game/assets-src/gameplay-v2/README.md`, and the code. Terminology: recording, opponent, runner, chaser, chain.
@@ -8,6 +8,15 @@ Make the route of "Tag Chain" (repository trionis-dev/Tag-chain, `game/`, TypeSc
 # OUTCOME
 A course is a chain of SEGMENTS picked by the seed. A segment has a type, a length (60 to 120 m, tune), a bend (straight, left, right), a look and its own hazards. With a run of about 40 s (about 440 m) there are 4 to 6 segments, so the surroundings change about every 8 to 10 seconds.
 Step 1 types: Street (officers sweep across lanes), Pavement (crowd of walkers, grandmothers close by, narrow lanes), Crossing (cars pass in timed gaps; cross in a gap or lose distance), Turn (a 90 degree corner; the camera swings round the bend). Step 2 types: Courtyard (parked cars, benches, laundry lines, officers hide behind cars), Park (wide lanes, fewer officers, more cash, grandmothers more often), Underpass (stairs down and up slow both roles briefly, dark tunnel, cash rich).
+
+# STARTING POINT (facts from the v2 review, check them against the code)
+- v2 modules: `world.ts` (seeded world: officers, pedestrians, cash as a function of seed and tick), `crowd.ts` (instanced pedestrians), `bot.ts` (scripted recordings), `camera.ts` (director for both roles, 1.6 s orbit, five-second cooldown), `simulation.ts`, `recordings.ts` (format v2, starting wallet stored in the recording, v1 skipped).
+- Tools to extend, not rewrite: `game/tools/balance.mjs`, `game/tools/orbit.mjs`, `game/tools/budget.mjs`, `game/tools/make-assets.mjs`.
+- Baseline numbers: critical path 132.9 KB gzip, photo theme 501 KB, characters 73 KB, whole site 1.39 MB, medium tier 43 draw calls and about 20k triangles, 31 tests. Keep all budgets green and report the new numbers next to these.
+- v2 gave every course exactly 3 bundles (min, median and max all 3), so no course is richer than another. Segments must change that: Park and Underpass carry more cash, Pavement and Crossing less, while the cap of $1,000 per 120 s of running still holds on every course.
+- In v2 a clean player with no spending can afford the first bribe only after four runs. After segments, report this number again and keep it between three and five runs.
+- Officers, grandmothers and women in v2 are built from the existing procedural models; only the cash bundle uses an owner image. In step 1 give the officers (three outfits), the grandmothers (two) and the women (two) textures and colours from the owner's references in `game/assets-src/gameplay-v2/` where they fit, within the character budget.
+- The device wallet is shared by both roles. Do not change that.
 
 # HOW IT LOOKS 3D
 The course is a path of straight pieces joined by arcs. Distance along the path (z, as today) stays the simulation's only coordinate, so the catch rule and the three-lane model do not change. The renderer places each segment in the world and the camera follows the path with a look-ahead into bends. Left and right keep meaning the lane, not the compass. The 360-degree orbit must look right on bends and in tunnels (near plane, fog, light).
