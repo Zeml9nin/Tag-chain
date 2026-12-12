@@ -62,7 +62,8 @@ Rules:
 3. Segments (see the four requirements) load their max extras per segment and release them with the segment; the leak check covers all three tiers.
 4. Telegram: if `window.Telegram?.WebApp` exists, read it only for platform and theme; keep the game fully working without it. Do not add the SDK dependency in this step, only a guarded read.
 5. `npm run budget` checks every table row per tier and fails on any breach. Add a per-tier line to the report. Report separately what was measured in a real browser and what was only estimated.
-6. Extend `tools/shots.mjs` to produce the same view for lite, medium and max so the differences can be reviewed.
+6. Manual quality setting, in the menu (settings): four choices, "Auto" (default), "Lite", "Medium", "Max", in Ukrainian and English. A manual choice is stored on the device and switches the automatic logic off; "Auto" turns it back on. Show the tier in use and, in Auto, a one-line reason ("weak connection", "frame drops", "fast device"). Picking Max on a weak device is allowed but shows a short warning, and the frame-drop guard may still step down once with a message; the player can raise it again by hand. Changes apply at the next run or on the menu. Add a test for the stored choice and for Auto resuming.
+7. Extend `tools/shots.mjs` to produce the same view for lite, medium and max so the differences can be reviewed.
 
 # CONSTRAINTS
 - Fixed 60 Hz simulation, seeded RNG, no Date.now or Math.random in the simulation. Same seed and inputs give the same state and result.
