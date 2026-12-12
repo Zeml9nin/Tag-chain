@@ -96,6 +96,31 @@ Same shared style block. Files go to `game/assets-src/gameplay-v2/`.
 [style block] Three wide street-level views in one image, side by side with thin black dividers, as seen by a runner: (left) a 90-degree street corner in a Ukrainian city with the road curving left between buildings; (middle) an entrance to a pedestrian underpass with stairs going down, in daylight; (right) a gap between two apartment blocks leading into a courtyard with parked cars. No people, no readable text, no logos.
 ```
 
+## 8. More route visuals (version 3)
+
+Same shared style block.
+
+8a. `pavement-shopfronts-atlas.jpg` (square, 2048 x 2048):
+```
+[style block] A square texture atlas in a 4 x 4 grid with thin black grid lines, each cell a flat, front-on, evenly lit photographic texture of a Ukrainian pavement-level shopfront for a low-poly street: glass shop window with an empty display, window with roller shutter half down, pharmacy-style green cross frame without text, bakery window with bread, flower shop with buckets of flowers, kiosk window with a small counter, cafe window with chairs inside, brick pilaster, stone plinth, awning in red and white stripes, awning in dark green, metal door with a glass panel, shop sign board with NO text (blank, in four colours), market stall table with crates of apples, paving slabs with a gutter, tree pit grating. No people, no readable text, no brand names.
+```
+8b. `ref-street-props.jpg` (landscape 2720 x 1530):
+```
+[style block] A reference sheet on a flat magenta background, each object shown separately in front and side views, plain studio look, for low-poly modelling: a green street bin, a wooden park bench with metal legs, a bus stop shelter with a blank panel, a newspaper kiosk with a blank sign, a metal bollard, a bicycle rack with two bicycles, a concrete planter with a small tree, a pedestrian traffic light on a pole, a street lamp, a small fountain, a children's slide and swing frame, a parked grey hatchback seen from the back. No logos, no readable text.
+```
+8c. `ref-crowd.jpg` (landscape 2720 x 1530):
+```
+[style block] A character turnaround reference sheet on a flat magenta background: four different ordinary pedestrians in a row, each in a neutral standing pose, front view and back view, full body: a schoolboy with a blue backpack, a businessman in a grey coat with a briefcase, a teenage girl with a white hoodie and headphones, an elderly man with a walking stick and a flat cap. Even lighting, consistent proportions, shoes visible, no text.
+```
+8d. `ref-traffic-people.jpg` (landscape 2720 x 1530):
+```
+[style block] A reference sheet on a flat magenta background, each shown in side view and back view, for low-poly modelling: a cyclist in a blue jacket riding a city bicycle, a delivery courier on an electric scooter with a plain yellow box on the back, a woman pushing a pram, a man walking a medium brown dog on a lead. No logos, no readable text.
+```
+8e. `ref-underpass-stairs.jpg` (landscape 2720 x 1530):
+```
+[style block] Two street-level views side by side with a thin black divider, for modelling: (left) a concrete staircase going down into a pedestrian underpass with a steel handrail, seen from the top, daylight; (right) the inside of a tiled pedestrian underpass tunnel seen from the middle, with fluorescent ceiling lights, a kiosk shutter on one side and stairs up at the far end. No people, no readable text, no graffiti.
+```
+
 ## Naming and delivery
 
 Upload the results in the chat; they are committed under `game/assets-src/gameplay-v2/` with exactly the names above. Expected files: `cash-sheet.jpg`, `ref-police-a.jpg`, `ref-police-b.jpg`, `ref-police-c.jpg`, `fabric-disguise.jpg`, `ref-granny-a.jpg`, `ref-granny-b.jpg`, `ref-woman-a.jpg`, `ref-woman-b.jpg`, `ref-actions.jpg`, `icons-hud.jpg`.
