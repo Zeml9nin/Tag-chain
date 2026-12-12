@@ -69,6 +69,7 @@ function build(parent: T.Object3D, design: Design, spec: Spec, map: T.Texture): 
     pants = make(spec.neutral ? c.pants : 0xffffff),
     cap = make(tint('cap') ?? 0xffffff, 0.9, T.DoubleSide),
     shoes = make(tint('shoes') ?? 0xffffff, 0.7)
+  if(spec.hood && !tint('outfit')) outfit.emissive.setHex(0x216db3)
   const root = group(parent)
   const body = group(root, 0, 0.94)
   const add = (g: T.BufferGeometry, m: T.Material, at: T.Object3D) => at.add(new T.Mesh(g, m))
@@ -132,7 +133,7 @@ function build(parent: T.Object3D, design: Design, spec: Spec, map: T.Texture): 
     root.position.z = -a.z
     const slot = result === c.id ? 'dance' : 'reaction'
     const fallback = equipment.find((i) => i.slot === slot)?.animation ?? (slot === 'dance' ? 'win-dance' : 'flee-react')
-    animate(result ? fallback : a.move === 'J' ? 'jump' : a.move === 'S' ? 'slide' : 'run', phase, 1 - a.remaining / config.moveTicks)
+    animate(result ? fallback : 'run', phase, 0)
     body.rotation.z = a.hit ? 0.16 * Math.sin(a.hit) : 0
   }
   const slots = { head, torso, feet: legs.map((l) => l.hip), fx: group(body) }

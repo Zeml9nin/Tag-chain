@@ -6,7 +6,10 @@ export type Action = 'L' | 'R' | 'J' | 'S'
 export type Slot = 'cap' | 'outfit' | 'shoes' | 'reaction' | 'dance'
 /** Portable input-only format. Result names the winning role. */
 export interface RunRecording {
-  v: 1
+  v: 2
+  /** Course generator revision the run was played on. Absent means revision 1 (gameplay v2 before varied cash). */
+  course?: number
+  startWallet: number
   seed: number
   role: Role
   cityId: string
@@ -19,15 +22,28 @@ export interface RunRecording {
 }
 /** Simulation notifications. */
 export interface Events {
-  obstacleCleared: { role: Role; special: boolean }
-  distanceChanged: { gap: number; previous: number; metres: number; coins: number; tick: number }
+  nearMiss: Role
+  bribe: number
+  help: boolean
+  distanceChanged: {
+    gap: number
+    previous: number
+    metres: number
+    wallet: number
+    price: number
+    taken: number
+    hit: boolean
+    tick: number
+  }
   caught: undefined
   runEnded: Role
 }
 /** Per-run synchronous dispatcher. Release with the run. */
 export class Bus {
   private listeners: { [K in keyof Events]: Set<(event: Events[K]) => void> } = {
-    obstacleCleared: new Set(),
+    nearMiss: new Set(),
+    bribe: new Set(),
+    help: new Set(),
     distanceChanged: new Set(),
     caught: new Set(),
     runEnded: new Set(),

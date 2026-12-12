@@ -5,13 +5,8 @@ export function controls(canvas: HTMLCanvasElement, send: (action: Action) => vo
   const keys: Record<string, Action> = {
     ArrowLeft: 'L',
     ArrowRight: 'R',
-    ArrowUp: 'J',
-    ArrowDown: 'S',
     KeyA: 'L',
     KeyD: 'R',
-    KeyW: 'J',
-    KeyS: 'S',
-    Space: 'J',
   }
   const controller = new AbortController()
   const options = { signal: controller.signal }
@@ -43,7 +38,7 @@ export function controls(canvas: HTMLCanvasElement, send: (action: Action) => vo
     const dx = e.clientX - x,
       dy = e.clientY - y
     if (Math.max(Math.abs(dx), Math.abs(dy)) < config.swipe) return
-    send(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : dy > 0 ? 'S' : 'J')
+    if(Math.abs(dx)>Math.abs(dy)) send(dx>0?'R':'L')
     id = -1
   }
   canvas.addEventListener('pointermove', swipe, options)

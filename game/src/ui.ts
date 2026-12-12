@@ -62,6 +62,7 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
     <p>${help()}</p><label><input type="checkbox" ${reduced ? 'checked' : ''}>${s.reduce}</label>
+    <div id="motion" ${reduced ? '' : 'hidden'}>${s.notice}</div>
     ${graphics ? graphicsControl(graphics) : ''}</footer>`
   button('#lang', () => {
     lang = lang === 'uk' ? 'en' : 'uk'
@@ -71,6 +72,7 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
   if (select && graphics) select.onchange = () => graphics.change(select.value as Setting)
   main.querySelector('input')!.onchange = (e) => {
     reduced = (e.target as HTMLInputElement).checked
+    main.querySelector<HTMLElement>('#motion')!.hidden = !reduced
   }
   for (const role of ['runner', 'chaser'] as const) button('#' + role, () => start(role))
 }
@@ -79,15 +81,41 @@ export function hud(bus: Bus, role: Role) {
   const s = strings[lang]
   main.innerHTML = `<aside><div><b>${role === 'runner' ? s.runnerRole : s.chaserRole}</b>
     <b id="time"></b><b id="score"></b></div>
+    <div id="funds"></div>
     <div><span>${role === 'runner' ? s.danger : s.close}</span><meter min="0" max="1"></meter>
-    <span id="gap"></span></div></aside><small>${help()}</small>`
+    <span id="gap"></span></div></aside><output></output><small>${help()}</small>`
   const meter = main.querySelector('meter')!
   const time = main.querySelector('#time')!,
     score = main.querySelector('#score')!,
     gap = main.querySelector('#gap')!
+  const funds = main.querySelector('#funds')!
+  const note = main.querySelector('output')!
+  const panel = main.querySelector('aside')!
+  let until = 0,
+    tick = 0
+  function notify(message: string) {
+    note.textContent = message
+    until = tick + 90
+  }
+  bus.on('bribe', (amount) => notify(s.paid + s.sep + s.currency + amount))
+  bus.on('help', (grandma) => notify(grandma ? s.grandma : s.woman))
   bus.on('distanceChanged', (e) => {
     time.textContent = Math.ceil((limit - e.tick) / c.hz) + s.s
-    score.textContent = Math.floor(e.metres) + s.m + s.coin + e.coins
+    score.textContent = Math.floor(e.metres) + s.m
+    tick = e.tick
+    if (tick > until) note.textContent = ''
+    panel.classList.toggle('hit', e.hit)
+    funds.textContent =
+      s.wallet +
+      ' ' +
+      s.currency +
+      e.wallet +
+      s.sep +
+      s.price +
+      ' ' +
+      s.currency +
+      e.price +
+      (role === 'chaser' ? s.sep + s.taken + ' ' + s.currency + e.taken : '')
     meter.value = 1 - Math.min(1, e.gap / (c.lead * 1.5))
     gap.textContent = e.gap.toFixed(1) + s.m
   })
@@ -99,7 +127,7 @@ export function hud(bus: Bus, role: Role) {
 export function result(
   role: Role,
   winner: Role,
-  coins: number,
+  wallet: number,
   metres: number,
   depth: number,
   saved: boolean,
@@ -109,7 +137,7 @@ export function result(
   const s = strings[lang]
   main.innerHTML = `<article><strong>${s.chain} ${depth}</strong>
     <h2>${role === winner ? s.win : s.loss}</h2><p>${winner === 'runner' ? s.escaped : s.tagged}</p>
-    <p>${Math.floor(metres)} ${s.m}${s.sep}${s.coins} ${coins}</p>
+    <p>${Math.floor(metres)} ${s.m}${s.sep}${s.wallet} ${s.currency}${wallet}</p>
     <div class="buttons"><button id="retry">${s.retry}</button>
     <button id="back">${s.menu}</button></div><p>${saved ? s.saved : s.error}</p></article>`
   button('#retry', retry)

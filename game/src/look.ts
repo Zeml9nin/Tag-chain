@@ -24,6 +24,9 @@ export interface Street {
 }
 /** Downloaded art for a city. Build may set fog, lights, environment and tone mapping on its scene and renderer. */
 export interface StreetLook {
+  cash?: T.Texture
+  /** Fabric and pattern atlas of the officers and pedestrians (`cast`). */
+  cast?: T.Texture
   build(scene: T.Scene, renderer: T.WebGLRenderer, theme: MapTheme, items: Item[], tier: Tier): Street
 }
 /** Downloaded art for a character role. */

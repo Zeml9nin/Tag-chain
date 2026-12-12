@@ -137,11 +137,7 @@ export function character(parent: T.Scene, design: ReturnType<typeof load>) {
     const slot = result === def.id ? 'dance' : 'reaction'
     const fallback =
       equipment.find((i) => i.slot === slot)?.animation ?? (slot === 'dance' ? 'win-dance' : 'flee-react')
-    animate(
-      result ? fallback : a.move === 'J' ? 'jump' : a.move === 'S' ? 'slide' : 'run',
-      phase,
-      1 - a.remaining / config.moveTicks,
-    )
+    animate(result ? fallback : 'run', phase, 0)
   }
   return { root, slots, animate, update }
 }

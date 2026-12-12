@@ -1,10 +1,12 @@
+import { courseRevision, pose } from './world'
+import { steer } from './bot'
 import { config as c, limit } from './config'
 import { content, defaults, home } from './content'
 import { advance, actor, course } from './simulation'
 import type { Action, Role, RunRecording, Slot } from './types'
 /** Add a version branch converting older fields before returning the current shape. */
 export function migrate(recording: RunRecording): RunRecording {
-  if (recording.v === 1) return recording
+  if (recording.v === 2) return recording
   throw Error(String(recording.v))
 }
 const roles: unknown[] = ['runner', 'chaser']
@@ -12,7 +14,11 @@ const roles: unknown[] = ['runner', 'chaser']
 export function validate(data: unknown): RunRecording {
   if (typeof data !== 'object' || data === null) throw Error('recording')
   const r = migrate(data as RunRecording)
+  // Inputs only replay on the course they were played on. Older revisions cannot be migrated, only skipped.
+  if ((r.course ?? 1) !== courseRevision) throw Error('course ' + String(r.course ?? 1))
   const ok =
+    Number.isSafeInteger(r.startWallet) &&
+    r.startWallet >= 0 &&
     typeof r.seed === 'number' &&
     roles.includes(r.role) &&
     roles.includes(r.result) &&
@@ -48,7 +54,9 @@ export function load(recording: RunRecording) {
 /** Start the next link on the same deterministic course. */
 export function create(role: Role, opponent?: RunRecording, seed = 1): RunRecording {
   return {
-    v: 1,
+    v: 2,
+    course: courseRevision,
+    startWallet: 0,
     role,
     seed: opponent?.seed ?? seed,
     cityId: content.themes.get(home.theme).cityId,
@@ -74,26 +82,31 @@ function scripted(role: Role, seed: number) {
   r.durationTicks = limit
   const items = course(seed)
   const a = actor(role === 'runner' ? c.lead : 0)
-  const rows = items.filter((item, i) => !item.obstacle && items[i - 1]?.obstacle)
-  let row = 0
+  if (seed === 27) r.startWallet = c.bribe
   for (let tick = 0; tick < limit; tick++) {
-    const actions: Action[] = []
-    const next = rows[row]
-    if (next && next.z - a.z < c.botLead) {
-      if ((row + seed) % c.botSkip !== 0) {
-        const delta = next.lane - a.lane
-        for (let i = 0; i < Math.abs(delta); i++) actions.push(delta > 0 ? 'R' : 'L')
-      }
-      row++
+    const actions: Action[] =
+      seed === 27
+        ? tick === 0
+          ? ['L']
+          : tick === 15
+            ? ['R']
+            : []
+        : (seed + a.next) % c.botSkip === 0
+          ? []
+          : steer(a, role, items, tick + 1)
+    const row = items[a.next]
+    if (seed === 56 && row?.strike && row.z - a.z < c.botLead && pose(row, tick + 1).open) {
+      const target = pose(row, tick + 1).lane
+      if (target !== a.lane) actions.push(target > a.lane ? 'R' : 'L')
     }
     for (const action of actions) r.inputs.push([tick, action])
-    advance(a, role, actions, items, () => {})
+    advance(a, role, actions, items, () => {}, tick + 1)
   }
   return r
 }
 /** The five scripted recordings that make the game playable with an empty store. Any store can fall back to them. */
 export function scriptedRecordings() {
-  return [13, 27, 42, 56, 89].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
+  return [3, 56, 5, 27, 8].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
 }
 /** Asynchronous boundary shared by local and remote stores. */
 export interface RecordingStore {
@@ -103,7 +116,7 @@ export interface RecordingStore {
 }
 /** Prefer unused recordings, then the nearest rating and newest link. */
 export class LocalRecordingStore implements RecordingStore {
-  private key = 'tag-chain.v1'
+  private key = 'tag-chain.v2'
   private turns = { runner: 0, chaser: 0 }
   private bots = scriptedRecordings()
   /** Storage is injected so tests can use memory. */
