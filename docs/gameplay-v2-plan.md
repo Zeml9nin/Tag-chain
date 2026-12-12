@@ -8,7 +8,7 @@ Make the run about reading people, not clearing objects: pick up cash, dodge pla
 ## Rules of the new game
 | Topic | Rule |
 |---|---|
-| Cash | Bundle = $100, in the safe lane. Pacing: never more than $1,000 per 120 s of running (about 3 bundles per 40 s run). The wallet is kept between runs |
+| Cash | Bundle = $100, in the safe lane. Pacing: 2 to 4 bundles per course, mean about 3 ($300 per 40 s run), so $1,000 takes at least 120 s of running on average over courses; no course above 4. The wallet is kept between runs |
 | Bribe | Touch with wallet >= price (wallet carries between runs, stored in the recording as starting cash): pay, chaser gets the money, runner is immune ~2 s, chaser loses ~1.5 s. Price starts at $1,000 and doubles after every payment (1,000, 2,000, 4,000). Not enough money: the run ends |
 | Officers | Sidestep across three lanes. Lane = function of (seed, officer, tick). A lean of 0.35 s or more before each move. Contact costs distance as today |
 | Grandmothers, women | Walk on the pavements. About one hit per four officers: a bag swing knocks an officer off the road, the lane is open for ~3 s. Visible from 20 m |
