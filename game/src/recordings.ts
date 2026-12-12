@@ -1,4 +1,4 @@
-import { pose } from './world'
+import { courseRevision, pose } from './world'
 import { steer } from './bot'
 import { config as c, limit } from './config'
 import { content, defaults, home } from './content'
@@ -14,6 +14,8 @@ const roles: unknown[] = ['runner', 'chaser']
 export function validate(data: unknown): RunRecording {
   if (typeof data !== 'object' || data === null) throw Error('recording')
   const r = migrate(data as RunRecording)
+  // Inputs only replay on the course they were played on. Older revisions cannot be migrated, only skipped.
+  if ((r.course ?? 1) !== courseRevision) throw Error('course ' + String(r.course ?? 1))
   const ok =
     Number.isSafeInteger(r.startWallet) &&
     r.startWallet >= 0 &&
@@ -53,6 +55,7 @@ export function load(recording: RunRecording) {
 export function create(role: Role, opponent?: RunRecording, seed = 1): RunRecording {
   return {
     v: 2,
+    course: courseRevision,
     startWallet: 0,
     role,
     seed: opponent?.seed ?? seed,
@@ -103,7 +106,7 @@ function scripted(role: Role, seed: number) {
 }
 /** The five scripted recordings that make the game playable with an empty store. Any store can fall back to them. */
 export function scriptedRecordings() {
-  return [36, 56, 22, 27, 7].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
+  return [3, 56, 5, 27, 8].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
 }
 /** Asynchronous boundary shared by local and remote stores. */
 export interface RecordingStore {
