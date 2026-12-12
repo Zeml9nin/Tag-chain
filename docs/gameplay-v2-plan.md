@@ -30,6 +30,44 @@ Open number: bribe price. $1,000 is assumed (10 bundles); one constant in `confi
 9. **Balance and budgets.** Script that reports bundles per seed (min, median, max), the share of seeds where a perfect bot reaches $1,000, and how often an idle player is hit. `npm run budget` stays green: critical path <= 220 KB, +300 KB for new art, site <= 10 MB, <= 120 draw calls.
 10. **Delivery.** Draft PR against `main`, no merge by the implementer. Unverified items listed: 60 fps on a real phone.
 
+## Added: varied routes (owner request)
+Today the runner always goes straight along a two-way street. New: the route changes along the run. Pavements, the roadway, courtyards, parks, road crossings, underpasses, and turns, shown as a 3D illusion.
+
+### Idea: a course is a chain of segments
+The seed picks a sequence of segments. Each has a length, a look, a bend and its own hazards. Both roles run the identical sequence, so the world is still a pure function of (seed, tick) and the recording format stays inputs only. The three-lane model and the controls stay; only the surroundings and the hazards change.
+
+| Segment | Look | What changes in play |
+|---|---|---|
+| Street | Roadway, as now | Officers sweep across lanes |
+| Pavement | Shops on one side, pedestrians | Crowd of walkers, grandmothers close by, narrow lanes |
+| Crossing | Zebra, traffic lights, cars | Cars pass in timed gaps; cross in a gap or pay distance |
+| Courtyard | Between blocks, parked cars, benches, washing lines | Clutter forces lane changes; officers hide behind cars; tighter corners |
+| Park | Paths, trees, benches | Wide lanes, fewer officers, more cash, grandmothers more often |
+| Underpass | Stairs down, tunnel, stairs up | Dark, stairs slow both roles briefly, cash rich, officers in the tunnel |
+| Turn | 90 degree corner at a junction | Camera swings round the bend; lanes keep their meaning; short and fair |
+
+### How it looks like 3D
+The course is a path made of straight pieces joined by arcs. Distance along the path (z, as today) stays the simulation's only coordinate. Rendering places each segment in the world and the camera follows the path with a smooth look-ahead into bends. Turns do not need new inputs: left and right keep meaning the lane, not the compass.
+
+### Rules to keep
+- Same distance along the path for both roles means the catch rule is unchanged.
+- No forks in the first version: a fork would put the roles on different paths. Choice-of-route can come later as a fork that rejoins at equal length.
+- Segments are Registry entries (like obstacles and themes), so a new place is data, not new code in the loop.
+- Each segment has a length range and weights in `config.ts`; a test proves the course never starts or ends in the middle of a turn, and the telegraph rule holds in every segment.
+- Lite tier: same segments with flat shapes. Heavy art loads lazily per segment kind. Budgets stay as in the skin work.
+
+### Extra steps
+A. Segment registry and course builder (path, lengths, bends), with tests.
+B. Renderer places segments and follows the path; one segment kind at a time: Pavement, Crossing, Courtyard, Park, Underpass, Turn.
+C. Per-segment hazards and balance run (cars, stairs, clutter).
+D. Camera orbit must still look right on bends and in tunnels (near plane, fog, light).
+
+### Suggested split
+Version 2: cash, bribe, officers, grandmothers, camera. Version 3: routes. Reason: both rewrite the world model, but routes also rewrite the renderer, and doing both in one change makes it impossible to review or to find out which change broke the feel. The segment interface is designed in version 2 so that version 3 only adds segment kinds. Open question for the owner: do it as one big change anyway?
+
+### Art needed
+Prompts in `prompts/gameplay-v2-image-prompts.md`, section 7: courtyard, park, underpass, crossing, pavement.
+
 ## Risks
 | Risk | Answer |
 |---|---|
