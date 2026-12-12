@@ -41,7 +41,16 @@ export function advance(a: Actor, role: Role, actions: Action[], items: Item[] |
   if (before !== a.lane) a.lean = Math.sign(a.lane - before) * 16
   const road = items instanceof Route
   const target = road ? items.ahead(a.z, a.lastZ) : undefined
-  a.z += (road && role === 'chaser' ? c.route.chaseSpeed : c.speed[role]) / c.hz
+  let speed = (road && role === 'chaser' ? c.route.chaseSpeed : c.speed[role])
+  if (road) {
+    const i = Math.max(0, Math.floor(a.z / c.route.length))
+    const type = items.typeAt(i)
+    if (type.id === 'underpass') {
+      const local = a.z % c.route.length
+      if (local < 8 || local > c.route.length - 8) speed *= 0.55 // stairs slow both roles briefly
+    }
+  }
+  a.z += speed / c.hz
   const rows = road ? (target ? [target] : []) : items
   if (road) a.next = 0
   while (a.next < rows.length && rows[a.next].z <= a.z + 1e-9) {

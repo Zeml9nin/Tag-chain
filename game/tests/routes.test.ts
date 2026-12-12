@@ -120,3 +120,21 @@ it('drives impact and recovery from ticks alone', () => {
     'run',
   ])
 })
+it('city-2 includes step 2 types and underpass stairs slow in simulation', () => {
+  const r = new Route(3, 'city-2')
+  const kinds = new Set<string>()
+  for (let i = 0; i < 40; i++) kinds.add(r.typeAt(i).id)
+  expect(kinds.has('courtyard')).toBe(true)
+  expect(kinds.has('park')).toBe(true)
+  expect(kinds.has('underpass')).toBe(true)
+  const u = new Route(42, 'city-2')
+  let ui = 0
+  while (ui < 100 && u.typeAt(ui).id !== 'underpass') ui++
+  expect(ui).toBeLessThan(100)
+  const state = initial()
+  state.runner.z = ui * length + 2
+  const slow = step(state, u, { runner: [], chaser: [] }, 'runner', 2).state.runner.z - state.runner.z
+  state.runner.z = ui * length + 50
+  const normal = step(state, u, { runner: [], chaser: [] }, 'runner', 2).state.runner.z - state.runner.z
+  expect(slow).toBeLessThan(normal * 0.7)
+})

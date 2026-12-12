@@ -152,6 +152,7 @@ function build(
     return { hip, knee, ankle }
   })
   batchRig(root, map)
+  // white plinth omitted: no base box under feet; contact shadow only
   const shadow = new T.Mesh(
     new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, color: 0x1c2230 }),

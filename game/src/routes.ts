@@ -35,6 +35,7 @@ segments.register({ id: 'underpass', group: 0, width: 1.8, surface: 0x2a2a32, cr
 /** Versioned distribution. A set's order, weights and generation law must stay fixed. */
 export const sets = new Registry<{ id: string; weights: Record<string, number> }>()
 sets.register({ id: 'city-1', weights: c.route.weights })
+sets.register({ id: 'city-2', weights: { street: 3, pavement: 2, crossing: 2, turn: 2, courtyard: 1, park: 1, underpass: 1 } })
 /** Metres per segment. */
 export const length = c.route.length
 /** Counter-based random access allows replaying sections in either direction. */
@@ -75,12 +76,17 @@ function populate(seed: number, index: number, section: Section) {
     const z = start + ((row + 0.5) * length) / rows
     if (z < 24 || (cash && Math.abs(z - cash.z) < 6)) continue
     const rand = (n: number) => random(50 + row * 100 + n)
-    const car = type.cars && row % 2 === 0
-    const def = car ? 'car' : ['leather', 'navy', 'cap'][Math.floor(rand(1) * 3)]
+    const car = type.cars && row % 2 === 0 && type.id !== 'courtyard'
+    const parked = type.id === 'courtyard' && row % 3 === 0
+    const def = car || parked ? 'car' : ['leather', 'navy', 'cap'][Math.floor(rand(1) * 3)]
     let lane = Math.floor(rand(2) * 3) - 1
     const item: Item = { z, lane, vehicle: car, obstacle: content.obstacles.get(def), moves: [] }
+    if (parked) {
+      item.vehicle = false // static, officers can hide behind
+      item.lane = lane
+    }
     const arrival = Math.round(((z - c.lead) * c.hz) / c.speed.runner)
-    if (!car && (row === help || (type.crowd >= 5 && row === 4))) {
+    if (!car && !parked && (row === help || (type.crowd >= 5 && row === 4) || (type.id === 'park' && random(7) < 0.4))) {
       item.strike = arrival - Math.round((21 * c.hz) / c.speed.runner)
       item.helper = content.obstacles.get(['scarf', 'beret', 'trench', 'puffer'][Math.floor(rand(3) * 4)])
     }
