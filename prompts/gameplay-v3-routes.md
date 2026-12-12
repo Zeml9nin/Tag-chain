@@ -38,6 +38,32 @@ Owner references already in `game/assets-src/gameplay-v2/`: `ref-actions.jpg`, `
 4. Screenshots of every pose for both roles in `docs/v3/characters/`, checked on phone size, plus one orbit per role.
 Order: do the polish first (can be a separate pull request if the routes work is large), then animation.
 
+# BUDGETS AND AUTOMATIC QUALITY TIERS (hard limits, set for the Telegram mini-app case)
+Context: the game may run inside the Telegram in-app browser on weak Android phones and on mobile networks. Network is rarely the bottleneck (Ukraine mobile median is roughly 45-80 Mbit/s, weak users 2-5); device memory, GPU and heat are. Figures are estimates; measure and put real numbers in the report.
+Three tiers, chosen automatically, with a manual override in settings (stored on the device):
+| | lite (minimum) | medium (normal) | max |
+|---|---|---|---|
+| to first frame (gzip) | <= 0.5 MB | <= 0.7 MB | <= 1 MB |
+| whole package | <= 1 MB | <= 1.5 MB | <= 3 MB, loaded in parts after the first frame |
+| decoded textures | <= 64 MB | <= 128 MB | <= 192 MB |
+| everything in memory (JS + GPU) | <= 150 MB | <= 200 MB | <= 256 MB |
+| triangles per frame | <= 15k | <= 25k | <= 45k |
+| draw calls | <= 30 | <= 50 | <= 80 |
+| frame rate | steady 30 | 60 | 60 |
+Rules:
+1. Add `max` next to the existing lite and medium tiers through the same tier registry; max is extra content only (higher texture resolution, normal maps, denser props and crowd, longer view distance, softer shadows), never different rules. The simulation, recordings and results are identical on every tier.
+2. Automatic choice, in this order, and write down the method:
+   - Start on medium (or lite when `navigator.deviceMemory` <= 2, `hardwareConcurrency` <= 4, or a known weak profile). The first frame never waits for max assets.
+   - Measure, do not guess: time the real downloads of the first-frame assets (bytes / seconds), sample frame time for the first seconds of play, and read `navigator.connection` (`effectiveType`, `downlink`, `saveData`) where it exists (not on iOS Safari, so it can only add information, never be required). `saveData` on forces lite.
+   - Promote to max only when the measured download is fast (for example >= 8 Mbit/s over the first-frame assets) AND frame time is steady (for example 95 percent of the last 120 frames under 14 ms) AND memory headroom is there. Max assets then load in the background, in parts, never during a run: between runs or on the menu.
+   - Demote at once and for the rest of the session when frames drop (for example 10 percent of frames over 20 ms in a 3 s window), when a memory warning or a lost WebGL context happens, or when the device reports thermal pressure where available. Never promote again in the same session after a demote.
+   - Remember the last good tier on the device, but re-check it each session; do not trust a stored value after an update.
+   - A tier switch never changes a run in progress: apply it at the next run or on the menu.
+3. Segments (see the four requirements) load their max extras per segment and release them with the segment; the leak check covers all three tiers.
+4. Telegram: if `window.Telegram?.WebApp` exists, read it only for platform and theme; keep the game fully working without it. Do not add the SDK dependency in this step, only a guarded read.
+5. `npm run budget` checks every table row per tier and fails on any breach. Add a per-tier line to the report. Report separately what was measured in a real browser and what was only estimated.
+6. Extend `tools/shots.mjs` to produce the same view for lite, medium and max so the differences can be reviewed.
+
 # CONSTRAINTS
 - Fixed 60 Hz simulation, seeded RNG, no Date.now or Math.random in the simulation. Same seed and inputs give the same state and result.
 - Existing tests change only where a rule changed; one line in the report per changed test; never delete or weaken a test to get green.
@@ -45,7 +71,8 @@ Order: do the polish first (can be a separate pull request if the routes work is
 - Strings in Ukrainian and English tables for new signs and messages.
 
 # ACCEPTANCE
-- `npm ci && npx tsc --noEmit && npm test && npm run build && npm run budget` pass.
+- `npm ci && npx tsc --noEmit && npm test && npm run build && npm run budget` pass for all three tiers.
+- A test or script shows the automatic tier logic: fast network and steady frames lead to max, slow network or weak device stays lite or medium, frame drops demote and never promote again.
 - A script reports, over 500 seeds, the segment mix, run length in segments, and that no course breaks the requirements in item 1.
 - Screenshots of each new segment type and of one orbit on a bend, in `docs/v3/`.
 - No "ghost" wording anywhere.
