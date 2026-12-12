@@ -10,7 +10,7 @@ Open the URL Vite prints. Run `npm test` for Vitest or `npm run build` for stric
 
 ## Play
 
-Choose Runner to escape for 60 simulation seconds or Chaser to tag the runner. Switch roles after a result to face a previous player's recording. Retry keeps your role. The language switch on the title screen toggles Ukrainian and English.
+Choose Runner to escape for 60 simulation seconds or Chaser to tag the runner. The runner starts 6.5 m ahead and the chaser is 0.1 m/s faster, so a chaser that never collides reaches a runner that never collides after about 53.5 s; every collision costs 3 m, and a runner in another lane when the chaser passes escapes. Switch roles after a result to face a previous player's recording. Retry keeps your role. The language switch on the title screen toggles Ukrainian and English.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |

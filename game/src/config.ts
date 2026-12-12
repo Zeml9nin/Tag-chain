@@ -2,7 +2,7 @@
 export const config = {
   hz: 60,
   seconds: 60,
-  lead: 8,
+  lead: 6.5,
   lane: 2.4,
   speed: { runner: 11, chaser: 11.1 },
   catchDistance: 1.15,
