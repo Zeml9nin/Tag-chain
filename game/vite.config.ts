@@ -1,3 +1,7 @@
 import { defineConfig } from 'vite'
-/** Allow static hosting below a path. */
-export default defineConfig({ base: './' })
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}
+/** GitHub Pages serves the site below /Tag-chain/. Set BASE (for example BASE=./ or BASE=/) to host it elsewhere. */
+export default defineConfig({
+  base: env.BASE ?? '/Tag-chain/',
+  build: { manifest: true, assetsInlineLimit: 0 },
+})
