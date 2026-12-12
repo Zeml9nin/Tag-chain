@@ -32,43 +32,37 @@ Owner decisions: price starts at $1,000 and doubles each time; $1,000 cannot be 
 9. **Balance and budgets.** Script that reports bundles per seed (min, median, max), the share of seeds where a perfect bot reaches $1,000, and how often an idle player is hit. `npm run budget` stays green: critical path <= 220 KB, +300 KB for new art, site <= 10 MB, <= 120 draw calls.
 10. **Delivery.** Draft PR against `main`, no merge by the implementer. Unverified items listed: 60 fps on a real phone.
 
-## Added: varied routes (owner request)
-Today the runner always goes straight along a two-way street. New: the route changes along the run. Pavements, the roadway, courtyards, parks, road crossings, underpasses, and turns, shown as a 3D illusion.
+## Added: varied routes (version 3)
+Prompt: `prompts/gameplay-v3-routes.md`. Run it only after version 2 is merged.
 
-### Idea: a course is a chain of segments
-The seed picks a sequence of segments. Each has a length, a look, a bend and its own hazards. Both roles run the identical sequence, so the world is still a pure function of (seed, tick) and the recording format stays inputs only. The three-lane model and the controls stay; only the surroundings and the hazards change.
+### In plain words
+A segment is a brick of the route. A run is a chain of bricks picked by the seed: for example street, left turn, pavement with a crowd, road crossing, courtyard, park. A brick has a type, a length (60 to 120 m), a bend (straight, left, right), a look and its own hazards. With a run of about 40 s (about 440 m) that is 4 to 6 bricks, so the surroundings change about every 8 to 10 seconds. The same seed gives the same chain on every device.
 
-| Segment | Look | What changes in play |
-|---|---|---|
-| Street | Roadway, as now | Officers sweep across lanes |
-| Pavement | Shops on one side, pedestrians | Crowd of walkers, grandmothers close by, narrow lanes |
-| Crossing | Zebra, traffic lights, cars | Cars pass in timed gaps; cross in a gap or pay distance |
-| Courtyard | Between blocks, parked cars, benches, washing lines | Clutter forces lane changes; officers hide behind cars; tighter corners |
-| Park | Paths, trees, benches | Wide lanes, fewer officers, more cash, grandmothers more often |
-| Underpass | Stairs down, tunnel, stairs up | Dark, stairs slow both roles briefly, cash rich, officers in the tunnel |
-| Turn | 90 degree corner at a junction | Camera swings round the bend; lanes keep their meaning; short and fair |
+| Segment | What changes in play |
+|---|---|
+| Street | Officers sweep across lanes |
+| Pavement | Crowd of walkers, grandmothers close by, narrow lanes |
+| Crossing | Cars pass in timed gaps; cross in a gap or lose distance |
+| Courtyard | Parked cars, benches, laundry lines; officers hide behind cars |
+| Park | Wide lanes, fewer officers, more cash, grandmothers more often |
+| Underpass | Stairs down and up slow both roles briefly, dark tunnel, cash rich |
+| Turn | 90 degree corner; the camera swings round the bend; lanes keep their meaning |
 
 ### How it looks like 3D
-The course is a path made of straight pieces joined by arcs. Distance along the path (z, as today) stays the simulation's only coordinate. Rendering places each segment in the world and the camera follows the path with a smooth look-ahead into bends. Turns do not need new inputs: left and right keep meaning the lane, not the compass.
+The course is a path of straight pieces joined by arcs. Distance along the path (z, as today) stays the simulation's only coordinate, so the catch rule does not change. The renderer places each brick in the world and the camera follows the path with a look-ahead into bends. Left and right keep meaning the lane, not the compass.
 
-### Rules to keep
-- Same distance along the path for both roles means the catch rule is unchanged.
-- No forks in the first version: a fork would put the roles on different paths. Choice-of-route can come later as a fork that rejoins at equal length.
-- Segments are Registry entries (like obstacles and themes), so a new place is data, not new code in the loop.
-- Each segment has a length range and weights in `config.ts`; a test proves the course never starts or ends in the middle of a turn, and the telegraph rule holds in every segment.
-- Lite tier: same segments with flat shapes. Heavy art loads lazily per segment kind. Budgets stay as in the skin work.
+### Four requirements, one per goal
+| Goal | Requirement |
+|---|---|
+| Player | A change about every 10 s, always announced a little before (a sign, a bend, stairs). No forks in the first version. Every hazard readable at first sight; the telegraph rule holds in every segment |
+| Code | One shared segment interface; a new type is one file and one register line, like obstacles and themes. Simulation sees only distance; rendering is separate. Tests per type |
+| Machine | Only the current, next and previous brick exist at a time, built from a pool and released after use. Crowds and props are instanced. Textures of a type load the first time it is needed. Lite tier gets flat shapes. Budgets per type |
+| Scale | Each recording stores the id of the segment set it was recorded on. Released sets are frozen; new types go into a new set, so old recordings keep replaying |
 
-### Extra steps
-A. Segment registry and course builder (path, lengths, bends), with tests.
-B. Renderer places segments and follows the path; one segment kind at a time: Pavement, Crossing, Courtyard, Park, Underpass, Turn.
-C. Per-segment hazards and balance run (cars, stairs, clutter).
-D. Camera orbit must still look right on bends and in tunnels (near plane, fog, light).
+### Rollout
+Step 1: Street, Pavement, Crossing, Turn. Step 2: Courtyard, Park, Underpass. Each step is its own pull request.
 
-### Suggested split
-Version 2: cash, bribe, officers, grandmothers, camera. Version 3: routes. Reason: both rewrite the world model, but routes also rewrite the renderer, and doing both in one change makes it impossible to review or to find out which change broke the feel. The segment interface is designed in version 2 so that version 3 only adds segment kinds. Open question for the owner: do it as one big change anyway?
-
-### Art needed
-Prompts in `prompts/gameplay-v2-image-prompts.md`, section 7: courtyard, park, underpass, crossing, pavement.
+Art: `game/assets-src/gameplay-v2/` holds all atlases and references. Real-photo files (`ref-underpass-stairs`, `ref-turn-vistas`) are modelling references only.
 
 ## Risks
 | Risk | Answer |
