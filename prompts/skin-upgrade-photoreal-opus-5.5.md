@@ -19,6 +19,7 @@ Upgrade the visual skin of "Tag Chain" (browser endless runner in `game/`, TypeS
 - No real-time shadow maps, SSAO or bloom on the medium and low tiers. Characters get a cheap blob or planar shadow.
 - Distant skyline: 2-3 matte-painting billboard layers (compressed images), not geometry.
 - Characters are seen mostly from behind and during the orbit: spend detail on silhouette, clothing and fabric texture, not on faces. Use a rigid-segment rig (head, torso, upper/lower arms, legs as separate textured meshes) animated procedurally. No skinned meshes.
+- A theme changes art only. Since patch v1 the course (obstacle layout) does not depend on the theme, so a recording replays identically in any city. Do not reintroduce theme-dependent course generation, and do not add fields to the recording format.
 - Keep the existing registries and attachment slots: the skin is a new MapTheme/Character look registered through them, not a fork of the render code.
 - Compress what you ship: WebP or AVIF for images (pick by measured size), meshopt-compressed glTF only if it measurably beats plain, hashed file names. Use KTX2 only if size and decode cost win in measurement.
 
@@ -34,7 +35,7 @@ Upgrade the visual skin of "Tag Chain" (browser endless runner in `game/`, TypeS
 # ASSETS AND RIGHTS
 - Use only assets you create (procedural or generated in code) or CC0 sources. Record every asset with source, licence and size in `game/ASSETS.md`.
 - If a source host is unreachable from your environment, generate a procedural fallback texture, ship the game with it and list the missing real asset in `game/ASSETS.md` under "Needed".
-- No real people's likeness, no real brand logos, no real military or state insignia or flags on characters. Pixel-pattern uniform stays stylised. Street signs use generic Ukrainian text.
+- No real people's likeness, no real brand logos, no military insignia on characters. Owner decision from patch v1: the small blue-yellow sleeve patch on the chaser stays (see `docs/concept.md`); keep it as a stylised patch and add no other flags or insignia. Pixel-pattern uniform stays stylised. Street signs use generic Ukrainian text.
 
 # GITHUB PAGES
 - Vite `base` is `/Tag-chain/`, configurable by env for local runs.
