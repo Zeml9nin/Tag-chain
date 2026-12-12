@@ -14,6 +14,8 @@ Every finished run is saved and becomes the opponent of a later run, forming a *
 | `docs/concept.md` | Game rules, terminology, roadmap |
 | `docs/acceptance.md` | Delivery checklist the MVP must pass |
 | `prompts/mvp-astra-6.3.md` | The prompt used to generate the MVP |
+| `prompts/patch-v1-opus-5.5.md` | Audit-then-patch prompt for the first version |
+| `docs/patch-v1-report.md` | Audit report template filled in before patching |
 | `game/` | **Delivery space.** The generated project goes here |
 | `.github/workflows/ci.yml` | Install, test and build `game/` once it has a `package.json` |
 
