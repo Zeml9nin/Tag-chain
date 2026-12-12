@@ -1,0 +1,13 @@
+/**
+ * Test hooks, active only with `?debug` in the URL (used by tools/shots.mjs and tools/budget.mjs).
+ * angle fixes the orbit angle, paused stops the simulation clock, timeScale speeds it up.
+ * stats holds the last frame's draw calls and triangles and recent frame times.
+ */
+export const debug = {
+  on: typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug'),
+  angle: null as number | null,
+  paused: false,
+  timeScale: 1,
+  stats: { calls: 0, triangles: 0, textures: 0, frames: [] as number[], tier: 'lite' as string },
+}
+if (debug.on) Object.assign(globalThis, { tagChain: debug })
