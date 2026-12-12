@@ -334,8 +334,82 @@
     weather(ctx, X, Y, w, h, 81, 1.4)
   }
 
+  /** One cell of the owner's 4x4 facade sheet, inset past the black grid lines. */
+  function cell(img, row, col, x0 = 0, y0 = 0, x1 = 1, y1 = 1) {
+    const n = img.width / 4,
+      pad = n * 0.02,
+      w = n - 2 * pad
+    return [col * n + pad + x0 * w, row * n + pad + y0 * w, (x1 - x0) * w, (y1 - y0) * w]
+  }
+  /** Draw a sheet crop into a rectangle, optionally mirrored, optionally with feathered edges. */
+  function put(ctx, img, crop, x, y, w, h, { flip = false, feather = 0, tint = null } = {}) {
+    const t = canvas(Math.ceil(w), Math.ceil(h))
+    const g = t.getContext('2d')
+    if (flip) {
+      g.translate(t.width, 0)
+      g.scale(-1, 1)
+    }
+    g.drawImage(img, ...crop, 0, 0, t.width, t.height)
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    if (tint) {
+      g.globalCompositeOperation = 'multiply'
+      g.fillStyle = tint
+      g.fillRect(0, 0, t.width, t.height)
+    }
+    if (feather) {
+      const m = canvas(t.width, t.height)
+      const mg = m.getContext('2d')
+      mg.filter = `blur(${feather / 2}px)`
+      mg.fillStyle = '#fff'
+      mg.fillRect(feather, feather, t.width - 2 * feather, t.height - 2 * feather)
+      g.globalCompositeOperation = 'destination-in'
+      g.drawImage(m, 0, 0)
+    }
+    ctx.drawImage(t, x, y)
+  }
+  /** Facade styles composed from the owner's facade sheet: wall, windows, balcony, cornice, shopfronts. */
+  function ownerFacades(img) {
+    const F = L.facades
+    const c = canvas(F.size, F.size)
+    const ctx = c.getContext('2d')
+    const walls = [cell(img, 0, 0), cell(img, 0, 3), cell(img, 2, 3), cell(img, 0, 0)]
+    const tints = [null, null, null, '#f3d2c4']
+    const windows = [cell(img, 1, 0, 0.12, 0.06, 0.88, 0.96), cell(img, 1, 1, 0.12, 0.02, 0.88, 0.96)]
+    const balcony = cell(img, 2, 0, 0.0, 0.02, 1, 0.98)
+    const shops = [cell(img, 3, 1), cell(img, 1, 2), cell(img, 1, 3)]
+    const ground = [[0, 1, 0], [2, 1, 0], [0, 1, 2], [0, 0, 1]]
+    const cornice = cell(img, 2, 1, 0, 0.06, 1, 0.66)
+    const bay = F.width / 3
+    for (let k = 0; k < 4; k++) {
+      const [X, Y] = F.styles[k]
+      const tint = tints[k]
+      // Mirrored wall tiles: neighbouring edges are copies of each other, so no seam shows.
+      for (const [y, h] of [[Y, F.cornice], [Y + F.cornice, F.floor], [Y + F.cornice + F.floor, F.ground]])
+        for (let b = 0; b < 3; b++) put(ctx, img, walls[k], X + b * bay, y, bay + 1, h, { flip: b === 1, tint })
+      put(ctx, img, cornice, X, Y, bay + 1, F.cornice, { tint })
+      put(ctx, img, cornice, X + bay, Y, bay + 1, F.cornice, { flip: true, tint })
+      put(ctx, img, cornice, X + 2 * bay, Y, bay + 1, F.cornice, { tint })
+      for (let b = 0; b < 3; b++) {
+        const balc = k === 1 && b === 1
+        const w = balc ? 150 : 104,
+          h = balc ? 150 : 140
+        put(ctx, img, balc ? balcony : windows[k % 2], X + b * bay + (bay - w) / 2, Y + F.cornice + F.floor - h - 6, w, h, { feather: 6, tint })
+      }
+      ctx.fillStyle = 'rgba(30,24,18,0.35)'
+      ctx.fillRect(X, Y + F.cornice + F.floor - 6, F.width, 6)
+      for (let b = 0; b < 3; b++)
+        put(ctx, img, shops[ground[k][b]], X + b * bay + 4, Y + F.cornice + F.floor + 4, bay - 8, F.ground - 4, { feather: 3, tint })
+    }
+    const [bx, by, bw, bh] = F.brick
+    for (let i = 0; i < 2; i++)
+      for (let j = 0; j < 2; j++) put(ctx, img, cell(img, 0, 1, 0, 0.1, 1, 0.35), bx + (i * bw) / 2, by + (j * bh) / 2, bw / 2, bh / 2, { flip: i === 1 })
+    put(ctx, img, cell(img, 2, 3, 0, 0.3, 1, 0.55), ...F.plaster)
+    return { facades: c }
+  }
+
   /** Four facade styles (cornice, floor, ground bands), brick and plaster side walls. */
   window.paint.facades = () => {
+    if (window.src?.facade) return ownerFacades(window.src.facade)
     const F = L.facades
     const c = canvas(F.size, F.size)
     const ctx = c.getContext('2d')
@@ -630,16 +704,29 @@
       g.fillRect(880, h - 230, 5, 230)
       g.fillRect(872, h - 120, 21, 6)
     })
-    layer(ctx, S.mid, 102, 0.85, 0.35, (g, w, h, r) => blocks(g, w, h, r, 150, 40, [0x93877a, 0x9c9184, 0x857f7c, 0xa89a86], true))
-    layer(ctx, S.near, 103, 0.8, 0.18, (g, w, h, r) => {
-      blocks(g, w, h, r, 190, 28, [0xb79f80, 0xc7b292, 0xa08e7c, 0xc2a48e], true)
-      for (let k = 0; k < 70; k++) {
-        g.fillStyle = css([0.28 + r() * 0.08, 0.4 + r() * 0.08, 0.22])
-        g.beginPath()
-        g.arc(r() * w, h - 10 - r() * 30, 14 + r() * 18, 0, Math.PI * 2)
-        g.fill()
-      }
-    })
+    const city = window.src?.skyline
+    if (city) {
+      // Owner's Kyiv layer, bottom-aligned, with a light haze that thickens toward its lower edge.
+      const [X, Y, w, h] = S.city
+      const ch = Math.min(h, (city.height * w) / city.width)
+      const t = canvas(w, h)
+      t.getContext('2d').drawImage(city, 0, h - ch, w, ch)
+      shade(t.getContext('2d'), 0, 0, w, h, (x, y, i, p) => {
+        if (p[3] === 0) return p
+        const k = 0.14 + 0.7 * smooth(h * 0.78, h, y)
+        return [mix(p[0], haze[0], k), mix(p[1], haze[1], k), mix(p[2], haze[2], k), p[3]]
+      })
+      ctx.drawImage(t, X, Y)
+    } else
+      layer(ctx, S.city, 103, 0.8, 0.18, (g, w, h, r) => {
+        blocks(g, w, h, r, 300, 40, [0xb79f80, 0xc7b292, 0xa08e7c, 0xc2a48e], true)
+        for (let k = 0; k < 70; k++) {
+          g.fillStyle = css([0.28 + r() * 0.08, 0.4 + r() * 0.08, 0.22])
+          g.beginPath()
+          g.arc(r() * w, h - 10 - r() * 30, 14 + r() * 18, 0, Math.PI * 2)
+          g.fill()
+        }
+      })
     const [X, Y, w, h] = S.clouds
     const n = fbm(w, h, 8, 2, 5, 104)
     pixels(ctx, X, Y, w, h, (x, y, i) => {
