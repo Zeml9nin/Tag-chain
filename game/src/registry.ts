@@ -3,10 +3,12 @@ import type { Role, Slot } from './types'
 /** Stable identifiers are persisted. */
 export class Registry<T extends { id: string }> {
   private entries = new Map<string, T>()
+  /** Add a definition. Throws on a duplicate id. */
   register(def: T) {
     if (this.entries.has(def.id)) throw Error(def.id)
     this.entries.set(def.id, def)
   }
+  /** Look up a definition. Throws on an unknown id. */
   get(id: string) {
     const def = this.entries.get(id)
     if (!def) throw Error(id)

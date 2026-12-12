@@ -27,6 +27,9 @@ export const strings = {
     error: 'Запис недоступний',
     saving: 'Збереження…',
     saved: 'Запис збережено',
+    dot: ' • ',
+    coin: '  🟡 ',
+    sep: '　•　',
   },
   en: {
     first: 'TAG',
@@ -55,6 +58,9 @@ export const strings = {
     error: 'Recording unavailable',
     saving: 'Saving…',
     saved: 'Recording saved',
+    dot: ' • ',
+    coin: '  🟡 ',
+    sep: '　•　',
   },
 }
 /** Supported UI languages. */

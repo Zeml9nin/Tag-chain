@@ -5,6 +5,7 @@ import type { Actor } from './simulation'
 /** Batch rigid parts into one draw call per moving group. */
 export class Blocks {
   private parts: { matrix: T.Matrix4; color: T.Color }[] = []
+  /** Queue one box: centre, size, colour and roll around z. */
   add(x: number, y: number, z: number, w: number, h: number, d: number, color: number, roll = 0) {
     const part = new T.Object3D()
     part.position.set(x, y, z)
@@ -13,6 +14,7 @@ export class Blocks {
     part.updateMatrix()
     this.parts.push({ matrix: part.matrix, color: new T.Color(color) })
   }
+  /** Create one instanced mesh for all queued boxes and add it to the parent. */
   build(parent: T.Object3D) {
     const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshLambertMaterial(), this.parts.length)
     this.parts.forEach(({ matrix, color }, i) => {
