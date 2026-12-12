@@ -1,0 +1,110 @@
+import { config as c, limit } from './config'
+import { content, defaults } from './content'
+import { advance, actor, course } from './simulation'
+import type { Action, Role, RunRecording, Slot } from './types'
+/** Add a version branch converting older fields before returning the current shape. */
+export function migrate(recording: RunRecording): RunRecording {
+  if (recording.v === 1) return recording
+  throw Error(String(recording.v))
+}
+/** Resolve the author's city and equipment before starting the clock. */
+export function load(recording: RunRecording) {
+  const theme = content.themes.get(recording.mapThemeId)
+  if (theme.cityId !== recording.cityId) throw Error(recording.cityId)
+  const equipment = (Object.keys(defaults) as Slot[]).map((slot) => {
+    const item = content.cosmetics.get(recording.cosmetics[slot])
+    if (item.slot !== slot) throw Error(item.id)
+    return item
+  })
+  return { theme, equipment, character: content.characters.get(recording.role) }
+}
+/** Start the next link on the same deterministic course. */
+export function create(role: Role, opponent?: RunRecording, seed = 1): RunRecording {
+  return {
+    v: 1,
+    role,
+    seed: opponent?.seed ?? seed,
+    cityId: content.themes.get(c.authorTheme).cityId,
+    mapThemeId: c.authorTheme,
+    cosmetics: { ...defaults },
+    durationTicks: 0,
+    inputs: [],
+    result: 'runner',
+    meta: { rating: c.rating, depth: (opponent?.meta.depth ?? -1) + 1 },
+  }
+}
+/** Consume inputs monotonically, including multiple actions on one tick. */
+export function reader(recording: RunRecording) {
+  let index = 0
+  return (tick: number) => {
+    const actions: Action[] = []
+    while (recording.inputs[index]?.[0] === tick) actions.push(recording.inputs[index++][1])
+    return actions
+  }
+}
+function scripted(role: Role, seed: number) {
+  const r = create(role, undefined, seed)
+  r.durationTicks = limit
+  const items = course(seed, load(r).theme)
+  const a = actor(role === 'runner' ? c.lead : 0)
+  const rows = items.filter((item, i) => !item.obstacle && items[i - 1]?.obstacle)
+  let row = 0
+  for (let tick = 0; tick < limit; tick++) {
+    const actions: Action[] = []
+    const next = rows[row]
+    if (next && next.z - a.z < c.botLead) {
+      if ((row + seed) % c.botSkip !== 0) {
+        const delta = next.lane - a.lane
+        for (let i = 0; i < Math.abs(delta); i++) actions.push(delta > 0 ? 'R' : 'L')
+      }
+      row++
+    }
+    for (const action of actions) r.inputs.push([tick, action])
+    advance(a, role, actions, items, () => {})
+  }
+  return r
+}
+/** Asynchronous boundary shared by local and remote stores. */
+export interface RecordingStore {
+  save(recording: RunRecording): Promise<void>
+  pickOpponent(role: Role, rating: number): Promise<RunRecording>
+  list(): Promise<RunRecording[]>
+}
+/** Prefer unused recordings, then the nearest rating and newest link. */
+export class LocalRecordingStore implements RecordingStore {
+  private key = 'tag-chain.v1'
+  private turns = { runner: 0, chaser: 0 }
+  private bots = [13, 27, 42, 56, 89].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed))
+  constructor(private storage: Pick<Storage, 'getItem' | 'setItem'>) {}
+  private saved(): RunRecording[] {
+    const data: RunRecording[] = JSON.parse(this.storage.getItem(this.key) ?? '[]')
+    return data.map(migrate)
+  }
+  async list() {
+    return [...this.saved(), ...this.bots]
+  }
+  async save(recording: RunRecording) {
+    this.storage.setItem(this.key, JSON.stringify([...this.saved(), recording]))
+  }
+  async pickOpponent(role: Role, rating: number) {
+    // Appending keeps indices stable across sessions, including equal recordings.
+    const usedKey = this.key + '.used'
+    const used = new Set<number>(JSON.parse(this.storage.getItem(usedKey) ?? '[]'))
+    const players = this.saved()
+      .map((r, index) => ({ r, index }))
+      .filter(({ r }) => r.role !== role)
+    const best = players.sort(
+      (a, b) =>
+        Number(used.has(a.index)) - Number(used.has(b.index)) ||
+        Math.abs(a.r.meta.rating - rating) - Math.abs(b.r.meta.rating - rating) ||
+        b.index - a.index,
+    )[0]
+    if (best) {
+      used.add(best.index)
+      this.storage.setItem(usedKey, JSON.stringify([...used]))
+      return best.r
+    }
+    const choices = this.bots.filter((r) => r.role !== role)
+    return choices[this.turns[role]++ % choices.length]
+  }
+}
