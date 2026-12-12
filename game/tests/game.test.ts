@@ -228,3 +228,14 @@ it('skips unreadable stored records instead of blocking every run (F-09)', async
   data.set('tag-chain.v1', '{bad')
   expect((await store.pickOpponent('runner', 1000)).meta.depth).toBe(0)
 })
+
+it('catches when a setback moves the runner past the chaser in the same lane (F-07)', () => {
+  const box = content.obstacles.get('box')
+  const items = [{ z: 10.1, lane: 0, obstacle: box }]
+  const state = { ...initial(), runner: actor(10), chaser: { ...actor(8.5), next: 1 } }
+  const next = step(state, items, { runner: [], chaser: [] }).state
+  expect(next.runner.z).toBeLessThan(next.chaser.z - c.catchDistance)
+  expect(next.result).toBe('chaser')
+  const apart = { ...state, chaser: { ...state.chaser, lane: 1 } }
+  expect(step(apart, items, { runner: [], chaser: [] }).state.result).toBe(null)
+})
