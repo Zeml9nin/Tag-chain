@@ -21,3 +21,8 @@ Rules as in `../README.md`: sources only, never copied into Vite `public/` or `d
 | `ref-street-props.jpg` | Version 3 props: bin, bench, bus stop, kiosk, bollard, bike rack, planter, pedestrian light, lamp, fountain, playground, parked hatchback (a real model badge may show; reference only) |
 | `ref-crowd.jpg` | Version 3 background pedestrians: schoolboy, businessman, girl in hoodie, old man with stick |
 | `ref-traffic-people.jpg` | Version 3 moving hazards: cyclist, scooter courier with yellow box, pram, dog walker |
+| `courtyard-atlas.jpg` | Version 3 atlas, 4x4: panel wall, balconies, stairwell door, painted brick, peeling plaster, garage doors, wooden fence, ivy brick, paving, asphalt with manhole, grass, sand, climbing frame, bench, laundry line, kerb |
+| `park-atlas.jpg` | Version 3 atlas, 4x4: gravel, leafy paving, lawn, long grass, flower bed, mulch, bark, chestnut leaves, maple leaves, hedge, bench slats, iron fence, stone border, fountain wall, lamp post, wet leaves |
+| `underpass-atlas.jpg` | Version 3 atlas, 4x4: wall tiles, floor tiles, ceiling light, handrail, stairs with yellow edge, stained concrete, kiosk shutter, empty light box, column, drain, wet floor, exit-sign box, ramp, warm lamp, cold lamp, tactile paving |
+| `road-crossing-atlas.jpg` | Version 3 atlas, 4x4: zebra, asphalt, white and yellow lines, kerb, tram rail in cobbles, manhole, traffic lights, barrier, bollard, tactile paving, drain, puddled paving, arrow, cobblestones |
+| `ref-underpass-stairs.jpg` | Version 3 reference: stairs into an underpass and the tunnel inside (real photographs of a real place; reference for modelling only) |
