@@ -16,4 +16,4 @@ Rules as in `../README.md`: sources only, never copied into Vite `public/` or `d
 | `ref-actions.jpg`, `ref-actions-woman-runner.jpg`, `ref-actions-granny-b.jpg` | Bag-swing and stagger key poses (three casts) |
 | `icons-hud.jpg` | Eight HUD icons on magenta (bundle, wallet, handover, bag, badge, orbit, heart, timer) |
 
-Not committed: a three-image storyboard of a man being taken into a van by two men, one in military camouflage. Held back for an owner decision (see PR #7).
+| `seq-caught-1/2/3.jpg` | Optional "caught" storyboard, 15 frames on magenta: the runner is run down by two men beside a van and taken into it. Source for a cut-scene made of sprite frames; sources only, never shipped as they are |
