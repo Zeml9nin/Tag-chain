@@ -11,7 +11,7 @@ const sunAt = new T.Vector3(7, 12, 5)
 
 /** Download the Kyiv day textures and return the street look built from them. */
 export async function load(): Promise<StreetLook> {
-  const [asphalt, asphaltN, paving, pavingN, facadeMap, propMap, skyMap, cash] = await Promise.all([
+  const [asphalt, asphaltN, paving, pavingN, facadeMap, propMap, skyMap, cash, cast] = await Promise.all([
     texture('asphalt', true, true),
     texture('asphalt_n', false, true),
     texture('paving', true, true),
@@ -20,9 +20,10 @@ export async function load(): Promise<StreetLook> {
     texture('props'),
     texture('skyline'),
     texture('cash'),
+    texture('cast'),
   ])
-  const all = [asphalt, asphaltN, paving, pavingN, facadeMap, propMap, skyMap, cash]
-  return { cash,
+  const all = [asphalt, asphaltN, paving, pavingN, facadeMap, propMap, skyMap, cash, cast]
+  return { cash, cast,
     build(scene, renderer, _theme, items, tier) {
       installGrade()
       const anisotropy = Math.min(options(tier, 1).anisotropy, renderer.capabilities.getMaxAnisotropy())

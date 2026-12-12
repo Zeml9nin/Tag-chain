@@ -10,7 +10,7 @@ Rules as in `../README.md`: sources only, never copied into Vite `public/` or `d
 | `ref-police-a.jpg` | Plain-clothes officer A: leather jacket, grey tracksuit trousers, sunglasses on head |
 | `ref-police-b.jpg` | Officer B: beige coat, flat cap, newspaper |
 | `ref-police-navy.jpg` | Officer extra: navy soft-shell jacket, grey trousers (replaces the courier variant C) |
-| `fabric-disguise.jpg` | 2x2 swatches: grey jersey, brown leather, beige twill, yellow ripstop. Check tiling before use |
+| `fabric-disguise.jpg` | 2x2 swatches: grey jersey, brown leather, beige twill, yellow ripstop. Cropped, made seamless and greyed into the shipped `cast` atlas by `tools/make-cast.mjs` (tiling checked there) |
 | `ref-granny-a.jpg`, `ref-granny-b.jpg` | Grandmothers: headscarf with checked tote; beret with string bag |
 | `ref-woman-a.jpg`, `ref-woman-b.jpg` | Women: trench with handbag; red puffer with two shopping bags |
 | `ref-actions.jpg`, `ref-actions-woman-runner.jpg`, `ref-actions-granny-b.jpg` | Bag-swing and stagger key poses (three casts) |

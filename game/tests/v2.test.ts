@@ -22,12 +22,28 @@ it('transfers exactly, doubles price, grants immunity then ends on insufficient 
   expect(s.result).toBe('chaser')
   expect(initial().price).toBe(1000)
 })
-it('enforces the rate at every prefix across 500 courses', () => {
+it('varies cash 2 to 4 per course, mean at most $1,000 per 120 s of running, over 500 courses', () => {
+  const counts = [0, 0, 0, 0, 0]
   for (let seed = 0; seed < 500; seed++) {
-    const bundles = course(seed).filter((i) => i.obstacle.kind === 'cash')
-    expect(bundles.length * c.bundle).toBeLessThanOrEqual((c.seconds * 1000) / 120)
-    bundles.forEach((b, i) => expect((b.z - c.lead) / c.speed.runner + 1e-8).toBeGreaterThanOrEqual((i + 1) * 12))
+    const items = course(seed)
+    const bundles = items.filter((i) => i.obstacle.kind === 'cash')
+    expect(bundles.length).toBeGreaterThanOrEqual(2)
+    expect(bundles.length).toBeLessThanOrEqual(4)
+    counts[bundles.length]++
+    bundles.forEach((b, i) => {
+      const t = (b.z - c.lead) / c.speed.runner
+      expect(t).toBeGreaterThan(0)
+      expect(t).toBeLessThan(c.seconds)
+      if (i) expect(t - (bundles[i - 1].z - c.lead) / c.speed.runner).toBeGreaterThanOrEqual(3)
+      // Safe lane: no officer stands within 6 m of a bundle, in any lane.
+      expect(items.some((o) => o.obstacle.kind === 'officer' && Math.abs(o.z - b.z) < 6)).toBe(false)
+    })
   }
+  const mean = (2 * counts[2] + 3 * counts[3] + 4 * counts[4]) / 500
+  expect((mean * c.bundle * 120) / c.seconds).toBeLessThanOrEqual(1000)
+  expect(mean).toBeGreaterThan(2.8)
+  expect(Math.min(counts[2], counts[3], counts[4])).toBeGreaterThan(50)
+  expect(counts[3]).toBeGreaterThan(counts[2] + counts[4])
 })
 it('telegraphs every change and permits clean runs on 200 seeds while idle runners get hit', () => {
   let hit = 0
@@ -47,7 +63,7 @@ it('telegraphs every change and permits clean runs on 200 seeds while idle runne
       if (a.hit) throw Error('hit ' + seed + ' at ' + t)
       if (b.hit) collided = true
     }
-    expect(a.wallet).toBe(300)
+    expect(a.wallet).toBe(items.filter((i) => i.obstacle.kind === 'cash').length * c.bundle)
     if (collided) hit++
   }
   expect(hit).toBeGreaterThan(180)
@@ -142,4 +158,17 @@ it('makes the opening chase winnable by steering and punishes idle play on both 
       expect(s.result).toBe(moving ? role : r.role)
     }
   }
+})
+it('skips stored v2 recordings from an older course revision without deleting them', async () => {
+  const old = { ...create('chaser', undefined, 3) }
+  delete old.course
+  const stale = JSON.stringify([old, { ...old, course: 99 }])
+  const data = new Map([['tag-chain.v2', stale]])
+  const store = new LocalRecordingStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) })
+  expect(() => validate(old)).toThrow()
+  expect(validate(create('runner')).course).toBe(2)
+  const picked = await store.pickOpponent('runner', 1000)
+  expect(scriptedRecordings()).toContainEqual(picked)
+  expect(await store.list()).toEqual(scriptedRecordings())
+  expect(data.get('tag-chain.v2')).toBe(stale)
 })
