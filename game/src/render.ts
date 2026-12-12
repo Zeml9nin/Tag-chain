@@ -2,36 +2,65 @@ import * as T from 'three'
 import { character } from './models'
 import { street } from './street'
 import { config } from './config'
-import type { load } from './recordings'
+import { options } from './tier'
+import { debug } from './debug'
+import type { Design, Model, Street, Tier } from './look'
+import type { Looks } from './photo'
 import type { initial, Item } from './simulation'
 import type { Role } from './types'
-type Design = ReturnType<typeof load>
-/** A single scene owner for the title screen or a run. */
-export function render(designs: Record<Role, Design>, items: Item[], theme = designs.runner.theme) {
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
+/**
+ * A single scene owner for the title screen or a run. The lite tier, or a theme without a photo look,
+ * draws the original flat street and characters; medium and high draw the downloaded photo looks.
+ */
+export function render(designs: Record<Role, Design>, items: Item[], theme = designs.runner.theme, tier: Tier = 'lite', looks: Looks = {}) {
+  const photo = tier !== 'lite' && looks.street ? looks.street : undefined
+  const opts = options(photo ? tier : 'lite', config.maxPixelRatio)
+  const renderer = new T.WebGLRenderer({ antialias: opts.antialias, alpha: true, powerPreference: 'high-performance' })
   const canvas = renderer.domElement
   document.body.prepend(canvas)
+  document.body.classList.toggle('photo', !!photo)
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(54, 1, 0.05, 110)
-  scene.fog = new T.Fog(0xfff4db, 13, 62)
-  scene.add(new T.HemisphereLight(0xfffaff, 0xffe6dc, 1.98))
-  const sun = new T.DirectionalLight(0xfff3d9, 2.1)
-  sun.position.set(-5, 9, 5)
-  scene.add(sun)
-  document.body.style.setProperty('--sky', '#' + theme.palette.sky.toString(16).padStart(6, '0'))
-  const drawStreet = street(scene, theme, items)
-  const models = { runner: character(scene, designs.runner), chaser: character(scene, designs.chaser) }
+  let built: Street
+  if (photo) built = photo.build(scene, renderer, theme, items, tier)
+  else {
+    scene.fog = new T.Fog(0xfff4db, 13, 62)
+    scene.add(new T.HemisphereLight(0xfffaff, 0xffe6dc, 1.98))
+    const sun = new T.DirectionalLight(0xfff3d9, 2.1)
+    sun.position.set(-5, 9, 5)
+    scene.add(sun)
+    document.body.style.setProperty('--sky', '#' + theme.palette.sky.toString(16).padStart(6, '0'))
+    built = { update: street(scene, theme, items), dispose() {} }
+  }
+  const model = (role: Role): Model => {
+    const look = photo && looks[role]
+    return look ? look.build(scene, designs[role], tier) : character(scene, designs[role])
+  }
+  const models = { runner: model('runner'), chaser: model('chaser') }
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, config.maxPixelRatio))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio))
     renderer.setSize(innerWidth, innerHeight)
   }
   resize()
   window.addEventListener('resize', resize)
+  let last = 0
+  function draw() {
+    renderer.render(scene, camera)
+    if (!debug.on) return
+    const now = performance.now()
+    const s = debug.stats
+    s.calls = renderer.info.render.calls
+    s.triangles = renderer.info.render.triangles
+    s.textures = renderer.info.memory.textures
+    s.tier = photo ? tier : 'lite'
+    if (last) s.frames.push(now - last)
+    if (s.frames.length > 240) s.frames.shift()
+    last = now
+  }
   function title(time: number) {
-    drawStreet(0, 0, time)
     for (const role of ['runner', 'chaser'] as const) {
       const s = role === 'runner' ? -1 : 1
       const model = models[role]
@@ -41,11 +70,12 @@ export function render(designs: Record<Role, Design>, items: Item[], theme = des
     }
     camera.position.set(0, 1.27, Math.max(4.65, 2.85 / camera.aspect))
     camera.lookAt(0, 1.18, 0)
-    renderer.render(scene, camera)
+    built.update(0, 0, time, camera)
+    draw()
   }
   function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number) {
+    angle = debug.angle ?? angle
     const player = state[role]
-    drawStreet(player.z, player.next, state.tick / config.hz)
     for (const r of ['runner', 'chaser'] as const) {
       models[r].update(state[r], state.tick * 0.23, 1 - Math.exp(-22 * dt), state.result)
     }
@@ -57,10 +87,12 @@ export function render(designs: Record<Role, Design>, items: Item[], theme = des
     const radius = 5.7 - 2.2 * arc
     camera.position.set(x * 0.74 + Math.sin(angle) * radius, 3.05 + arc, -player.z + Math.cos(angle) * radius)
     camera.lookAt(x * 0.78, 1.03, -player.z - 3.7 * (1 - arc))
-    renderer.render(scene, camera)
+    built.update(player.z, player.next, state.tick / config.hz, camera)
+    draw()
   }
   function dispose() {
     window.removeEventListener('resize', resize)
+    built.dispose()
     const resources = new Set<T.BufferGeometry | T.Material>()
     scene.traverse((node) => {
       if (node instanceof T.InstancedMesh) node.dispose()

@@ -6,24 +6,114 @@ import { create, load, reader, LocalRecordingStore, type RecordingStore } from '
 import { render } from './render'
 import { CameraDirector } from './camera'
 import { controls } from './input'
+import { home } from './content'
+import { loadLooks, loaded, progress, type Looks } from './photo'
+import { detect, median, readSetting, writeSetting, type Setting } from './tier'
+import { debug } from './debug'
+import type { Tier } from './look'
 import * as ui from './ui'
 
 const store: RecordingStore = new LocalRecordingStore(localStorage)
 let busy = false
 let closeMenu = () => {}
+let onTitle = false
+let setting: Setting = readSetting(localStorage, location.search)
+let detected: Tier | undefined
+let failed = false
+/** Tier in effect: the setting, or the detected tier (lite until the probe finishes). */
+function tier(): Tier {
+  return setting === 'auto' ? (detected ?? 'lite') : setting
+}
+function gpu(canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext('webgl2')
+  if (!gl) return ''
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+}
+function graphics(): ui.Graphics {
+  return {
+    setting,
+    tier: tier(),
+    failed,
+    change(next) {
+      setting = next
+      writeSetting(localStorage, next)
+      if (onTitle) title()
+    },
+  }
+}
+/** Start downloading the home city's photo looks if the tier wants them; redraw the title when they arrive. */
+function prepare() {
+  if (tier() === 'lite' || failed || loaded.has(home.theme)) return
+  const pending = loadLooks(home.theme)
+  const poll = () => {
+    if (loaded.has(home.theme) || failed) return
+    ui.progress(progress())
+    requestAnimationFrame(poll)
+  }
+  poll()
+  pending.then(
+    () => onTitle && title(),
+    (error) => {
+      console.warn('Photo look unavailable, using lite', error)
+      failed = true
+      if (onTitle) title()
+    },
+  )
+}
 function title() {
-  const view = render({ runner: load(create('runner')), chaser: load(create('chaser')) }, [])
-  let id = 0
+  closeMenu()
+  const designs = { runner: load(create('runner')), chaser: load(create('chaser')) }
+  const looks = loaded.get(home.theme)
+  const view = render(designs, [], designs.runner.theme, looks ? tier() : 'lite', looks)
+  const samples: number[] = []
+  let id = 0,
+    previous = 0
   function loop(now: number) {
+    if (previous && setting === 'auto' && !detected) {
+      samples.push(now - previous)
+      if (samples.length === 50) {
+        const nav = navigator as Navigator & { deviceMemory?: number }
+        const coarse = matchMedia('(pointer:coarse)').matches
+        detected = detect(median(samples.slice(10)), { memory: nav.deviceMemory, cores: nav.hardwareConcurrency, coarse, gpu: gpu(view.canvas) })
+        ui.menu(start, false, graphics())
+        prepare()
+      }
+    }
+    previous = now
     view.title(now / 1000)
     id = requestAnimationFrame(loop)
   }
   loop(performance.now())
+  onTitle = true
   closeMenu = () => {
+    onTitle = false
     cancelAnimationFrame(id)
     view.dispose()
   }
-  ui.menu(start)
+  ui.menu(start, false, graphics())
+  prepare()
+}
+/** Photo looks for a run's theme, showing the loading screen while they download. Undefined means lite. */
+async function photoFor(themeId: string): Promise<Looks | undefined> {
+  if (tier() === 'lite') return undefined
+  const ready = loaded.get(themeId)
+  if (ready || failed) return ready
+  let done = false
+  const pending = loadLooks(themeId).finally(() => (done = true))
+  const poll = () => {
+    if (done) return
+    ui.loading(progress())
+    requestAnimationFrame(poll)
+  }
+  poll()
+  try {
+    return await pending
+  } catch (error) {
+    console.warn('Photo look unavailable, using lite', error)
+    failed = true
+    return undefined
+  }
 }
 async function start(role: Role) {
   if (busy) return
@@ -35,12 +125,13 @@ async function start(role: Role) {
       other = load(opponent)
     const designs = role === 'runner' ? { runner: author, chaser: other } : { runner: other, chaser: author }
     const items = course(opponent.seed)
+    const looks = await photoFor(other.theme.id)
     closeMenu()
     closeMenu = () => {}
-    play(recording, opponent, render(designs, items, other.theme), items)
+    play(recording, opponent, render(designs, items, other.theme, looks ? tier() : 'lite', looks), items)
   } catch (error) {
     console.error(error)
-    ui.menu(start, true)
+    ui.menu(start, true, graphics())
   } finally {
     busy = false
   }
@@ -81,7 +172,8 @@ function play(
     }
   }
   function frame(now: number) {
-    const dt = Math.min(c.frameLimit, (now - last) / 1000)
+    const real = Math.min(c.frameLimit, (now - last) / 1000)
+    const dt = debug.paused ? 0 : real * debug.timeScale
     last = now
     director.update(dt)
     accumulator += dt * c.hz * director.scale

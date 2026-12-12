@@ -30,6 +30,13 @@ export const strings = {
     dot: ' • ',
     coin: '  🟡 ',
     sep: '　•　',
+    graphics: 'Графіка',
+    auto: 'Авто',
+    lite: 'Легка',
+    medium: 'Фото',
+    high: 'Фото HD',
+    loading: 'Завантаження вулиці',
+    photoFailed: 'фото недоступне',
   },
   en: {
     first: 'TAG',
@@ -61,6 +68,13 @@ export const strings = {
     dot: ' • ',
     coin: '  🟡 ',
     sep: '　•　',
+    graphics: 'Graphics',
+    auto: 'Auto',
+    lite: 'Lite',
+    medium: 'Photo',
+    high: 'Photo HD',
+    loading: 'Loading the street',
+    photoFailed: 'photo unavailable',
   },
 }
 /** Supported UI languages. */
