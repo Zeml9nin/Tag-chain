@@ -37,7 +37,7 @@ The runner camera orbits on a cleared pink barrier, a gap drop of at least 1.5 m
 
 The store takes the local role and returns an opposite-role recording. It prefers unused player recordings, then nearest rating, then newest. If none exist it rotates scripted recordings. Local records are append-only under `tag-chain.v1`, with used indices in `tag-chain.v1.used`. Storage is per browser origin and subject to quota. A failed save is reported on the result screen.
 
-Tick zero is the first step. L, R, J and S mean left, right, jump and slide. Equal-tick actions keep insertion order. After the final action the opponent continues without new inputs. The result is the winning role. Depth zero identifies a scripted recording. A new recording carries the course seed, the author's own city, theme and cosmetic IDs. The opponent selects the current street. Kyiv is the only included city.
+Tick zero is the first step. L, R, J and S mean left, right, jump and slide. Equal-tick actions keep insertion order. After the final action the opponent continues without new inputs. The result is the winning role. Depth zero identifies a scripted recording. A new recording carries the course seed, the author's own city, theme and cosmetic IDs. The opponent selects the current street. The course depends only on the seed, so a recording replays the same in any city. Kyiv is the only included city.
 
 For v2, retain the v1 interface and change the migration input to a discriminated union. Switch on v, convert older fields explicitly, and pass the current version through. Reject unknown versions. If physics change, retain a version-specific simulation for older inputs and add a fixed-path regression test.
 
@@ -49,12 +49,11 @@ For v2, retain the v1 interface and change the migration input to a discriminate
 
 ## Add a city map theme
 
-1. Export a MapTheme in a new definition file such as `game/src/lviv.ts`. Give it unique id and cityId values, a palette, nonempty building colours and supported props.
-2. Set positive weights keyed by registered obstacle IDs. Preserve the order and weights for published maps.
-3. Import the definition in `game/src/content.ts` and call `content.themes.register(lviv)`.
-4. Set authorTheme in `game/src/config.ts` to its ID for new local recordings. Update the title city in both tables in `game/src/strings.ts`. Switch roles to see the author's theme.
+1. Export a MapTheme in a new definition file such as `game/src/lviv.ts`. Give it unique id and cityId values, a palette, nonempty building colours and supported props. A theme changes art only, never the course.
+2. Import the definition in `game/src/content.ts` and call `content.themes.register(lviv)`.
+3. Set authorTheme in `game/src/config.ts` to its ID for new local recordings. Update the title city in both tables in `game/src/strings.ts`. Switch roles to see the author's theme.
 
-New obstacles reuse jump, slide or block rules. Register a definition with a stable ID and include it in a new theme's weights. Character definitions set role colours and pattern. The two role IDs are fixed in this MVP.
+New obstacles reuse jump, slide or block rules. Register a definition with a stable ID. Course weights live in `config.course` and are part of the v1 contract: adding an obstacle there changes every published course, so it needs a new recording version. Character definitions set role colours and pattern. The two role IDs are fixed in this MVP.
 
 ## Swap in a remote store
 

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import { config as c, limit } from '../src/config'
 import { CameraDirector } from '../src/camera'
-import { Bus, type Role, type RunRecording } from '../src/types'
+import { Bus, type Action, type Role, type RunRecording } from '../src/types'
 import { create, load, LocalRecordingStore, migrate, reader } from '../src/recordings'
-import { actor, caught, course, initial, step } from '../src/simulation'
+import { actor, advance, caught, course, initial, step } from '../src/simulation'
 import { content } from '../src/content'
 
 function local() {
@@ -17,7 +17,7 @@ function local() {
 }
 function play(opponent: RunRecording) {
   const read = reader(opponent)
-  const items = course(opponent.seed, load(opponent).theme)
+  const items = course(opponent.seed)
   let state = initial()
   const path = []
   while (!state.result) {
@@ -43,8 +43,7 @@ it('has five scripted recordings, supports either role and repeats every tick', 
     expect(run).toEqual(play(JSON.parse(JSON.stringify(opponent))))
     expect(run.state.tick).toBeLessThanOrEqual(limit)
   }
-  const theme = content.themes.get('kyiv-day')
-  expect(course(4, theme)).not.toEqual(course(5, theme))
+  expect(course(4)).not.toEqual(course(5))
 })
 it('uses strict distance, either order, same lane, after both actions', () => {
   const a = actor(0),
@@ -76,7 +75,7 @@ it('round trips a finished recording and selects it for the other role', async (
   ]
   const inputs = reader(r),
     other = reader(opponent),
-    items = course(r.seed, load(r).theme)
+    items = course(r.seed)
   let state = initial()
   while (!state.result) state = step(state, items, { runner: inputs(state.tick), chaser: other(state.tick) }).state
   r.durationTicks = state.tick
@@ -151,13 +150,44 @@ it('keeps earlier recordings eligible when two runners play before a chaser', as
 it('resolves a different opponent city and cosmetic without changing local authorship', () => {
   const localAuthor = create('runner')
   const theme = load(localAuthor).theme
-  content.themes.register({ ...theme, id: 'test-map', cityId: 'test-city' })
+  content.themes.register({ ...theme, id: 'test-map', cityId: 'test-city', buildings: [0x445566] })
   content.cosmetics.register({ id: 'test-cap', slot: 'cap', tint: 0x112233 })
   const opponent = create('chaser')
   opponent.cityId = 'test-city'
   opponent.mapThemeId = 'test-map'
   opponent.cosmetics.cap = 'test-cap'
   expect(load(opponent).theme.id).toBe('test-map')
+  expect(load(opponent).theme.buildings).not.toEqual(theme.buildings)
   expect(load(opponent).equipment.find(item => item.slot === 'cap')?.tint).toBe(0x112233)
   expect(create('runner', opponent).cityId).toBe(localAuthor.cityId)
+})
+
+it('replays a recording identically whichever city theme its run uses (F-06)', () => {
+  const kyiv = content.themes.get('kyiv-day')
+  const art = { sky: 0x8fd3ff, road: 0x7a6a5a, leaves: 0x5aa33f }
+  content.themes.register({ ...kyiv, id: 'f06-map', cityId: 'f06-city', palette: art, buildings: [0xe8c39e] })
+  const runner = create('runner', undefined, 21)
+  const items = course(runner.seed)
+  const a = actor(c.lead)
+  // Answer every lane-0 obstacle with the action it needs, so the path depends on obstacle types.
+  const ahead = items.filter((item) => item.lane === 0 && item.obstacle && item.obstacle.requires !== 'block')
+  let k = 0
+  for (let tick = 0; tick < limit; tick++) {
+    while (ahead[k] && ahead[k].z < a.z) k++
+    const actions: Action[] = []
+    if (ahead[k] && ahead[k].z - a.z < 3 && !a.move) actions.push(ahead[k++].obstacle!.requires as Action)
+    for (const action of actions) runner.inputs.push([tick, action])
+    advance(a, 'runner', actions, items, () => {})
+  }
+  const elsewhere: RunRecording = { ...runner, cityId: 'f06-city', mapThemeId: 'f06-map' }
+  const end = (r: RunRecording) => {
+    const read = reader(r),
+      track = course(r.seed)
+    let state = initial()
+    while (!state.result) state = step(state, track, { runner: read(state.tick), chaser: [] }).state
+    return state
+  }
+  expect(load(elsewhere).theme.palette).toEqual(art)
+  expect(end(elsewhere)).toEqual(end(runner))
+  expect(end(runner).runner.z).toBeCloseTo(a.z)
 })

@@ -28,5 +28,4 @@ content.themes.register({
   palette: { sky: 0x65ccff, road: 0x657298, leaves: 0x69bb47 },
   buildings: [0xffcd85, 0xf29778, 0x77cabc, 0xffdb9c, 0x93afd9],
   props: ['trees', 'flags', 'lights'],
-  weights: { rail: 3, gate: 3, box: 3, star: 2 },
 })

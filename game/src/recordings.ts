@@ -45,7 +45,7 @@ export function reader(recording: RunRecording) {
 function scripted(role: Role, seed: number) {
   const r = create(role, undefined, seed)
   r.durationTicks = limit
-  const items = course(seed, load(r).theme)
+  const items = course(seed)
   const a = actor(role === 'runner' ? c.lead : 0)
   const rows = items.filter((item, i) => !item.obstacle && items[i - 1]?.obstacle)
   let row = 0
