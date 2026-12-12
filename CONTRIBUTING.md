@@ -22,6 +22,7 @@ Every pull request gets a reply. Some are merged as they are, some get changes a
 
 ## Good to know
 
+- Your privacy matters. Commits become part of the public history, so you may use your GitHub no-reply address (`ID+username@users.noreply.github.com`) and a nickname. The project itself works under its project name and nickname, and written agreements are made through a GitHub issue first.
 - Please use only your own work, or material whose terms allow this use, and tell us if an AI tool helped.
 - Contributing does not make you an owner or a partner, and does not by itself create any payment. If your work grows into something lasting, we will talk about it openly and in writing.
 - Be kind. Everybody here does this for the love of the game.
