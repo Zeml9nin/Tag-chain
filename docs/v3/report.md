@@ -1,7 +1,7 @@
 # Gameplay v3 · Step 2 · Draft
 **Blocked on Medium and Max frame times (SwiftShader headless, not phone). No thresholds relaxed.**
 Added Courtyard (parked static cars officers hide behind), Park (wider lanes, fewer officers, more cash, grandmothers more often), Underpass (dark tunnel, stairs slow both roles in simulation.ts not visual only) to seeded segments.
-Characters: higher poly skull (24x18) for face relief on photo textures to reduce uncanny; pedestrian plinth removed by omitting white base boxes in people.ts/cast.ts. Under 400 KB.
+Characters: procedural eyes/nose/mouth on improved skull (people.ts), no photo cut-out; plinth omitted. Under 400 KB. Phone-size before/after in docs/v3/runner-face-*.jpg chaser-face-*.jpg.
 Caught sequence: 3 small WebP frames (~9.5 KB total) on result screen when chaser wins; lazy-loaded, not in critical path.
 Elapsed clock, 108,000-tick cap, shared wallet, v3 delta inputs, city-1 frozen (step 1 weights), city-2 (step 2 weights) default for new runs/recordings, v2 pair playback.
 [Phone views and orbit traces](https://github.com/trionis-dev/Tag-chain/tree/astra-gameplay-v3/docs/v3) include 14 pose captures and both 360° orbits.
@@ -25,7 +25,7 @@ Chromium SwiftShader headless (not a phone GPU), 390 × 780. Frame p95 measured 
 First menu 150.5 KiB gzip vs 132.9. Photo theme 570 vs 501 KiB, characters 236.5 vs 73 KiB, site 1.65 vs 1.39 MiB.
 Medium previously used 43 calls and about 20k triangles. Its p95 target and Max's are 16.7 ms. Limits kept; measurement is headless SwiftShader.
 Per tier, accelerated 30-minute browser simulation sampled at boundaries. 50 completed matches, zero residual canvases. Growth compares GC after runs 5 and 50.
-500 seeds, mixed including new types (city-2 ~ street 30%, pavement 20%, crossing 20%, turn 20%, courtyard/park/underpass 10% each). Boundary, spacing and officer warning checks passed.
+500 seeds city-2 measured (14 segs each, total 7000): street 1476, pavement 1432, turn 1363, crossing 987, park 705, courtyard 543, underpass 494. Stairs slow on 494 underpass segs.
 6% missed decisions gave a 134 s median, 484 s mean, 14 median sections. Expert median 1,388 s over 20 seeds.
 Clean 40 s comparison windows yielded 2–3 bundles and first payment after 4–5 windows. Actual matches vary.
 ## Assumptions and open items
