@@ -139,13 +139,23 @@ export function result(
   back: () => void,
 ) {
   const s = strings[lang]
+  const caught = winner === 'chaser'
+  const frames = caught ? `<div id="caught" style="display:flex;gap:4px;justify-content:center;margin:8px 0">${caughtFrames.map((src, i) => `<img src="${src}" alt="" width="96" height="54" style="opacity:${i===0?1:0.7}" loading="lazy">`).join('')}</div>` : ''
   main.innerHTML = `<article><strong>${s.chain} ${depth}</strong>
     <h2>${role === winner ? s.win : s.loss}</h2><p>${winner === 'runner' ? s.escaped : s.tagged}</p>
+    ${frames}
     <p>${Math.floor(metres)} ${s.m}${s.sep}${s.wallet} ${s.currency}${wallet}</p>
     <div class="buttons"><button id="retry">${s.retry}</button>
     <button id="back">${s.menu}</button></div><p>${saved ? s.saved : s.error}</p></article>`
   button('#retry', retry)
   button('#back', back)
+  if (caught) {
+    const imgs = main.querySelectorAll('#caught img')
+    let i = 0
+    const cycle = () => { imgs.forEach((img, j) => (img as HTMLImageElement).style.opacity = j === i ? '1' : '0.6'); i = (i + 1) % imgs.length }
+    const id = setInterval(cycle, 600)
+    main.addEventListener('click', () => clearInterval(id), { once: true })
+  }
 }
 /** Announce each transition two seconds before the seam. */
 export function sign(route: Route, z: number) {
@@ -157,3 +167,10 @@ export function sign(route: Route, z: number) {
   const labels: Record<string, string> = strings[lang].signs
   node.textContent = (i + 1) * length - z < 24 ? labels[name] : ''
 }
+
+// Caught sequence assets (lazy, result screen only)
+const caughtFrames = [
+  new URL('./skins/assets/seq-caught-1.webp', import.meta.url).href,
+  new URL('./skins/assets/seq-caught-2.webp', import.meta.url).href,
+  new URL('./skins/assets/seq-caught-3.webp', import.meta.url).href,
+]

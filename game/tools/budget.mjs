@@ -40,7 +40,7 @@ const themeImages = [
   'junction',
 ]
 /** `cast` is the officers' and pedestrians' fabric atlas: counted with the characters. */
-const characterImages = ['runner', 'chaser', 'cast', 'faces', 'cloth']
+const characterImages = ['runner', 'chaser', 'cast', 'faces', 'cloth', 'seq-caught-1', 'seq-caught-2', 'seq-caught-3']
 const atlases = ['faces', 'facades', 'props', 'skyline', 'runner', 'chaser']
 /** Runtime textures made in code on the photo tiers: blob shadow 64x64 and a 64 px PMREM environment (upper bound). */
 const runtimeTextures = 1 * MB
