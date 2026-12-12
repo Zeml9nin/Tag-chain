@@ -59,9 +59,9 @@ it('uses strict distance, either order, same lane, after both actions', () => {
   expect(step(state, [], { runner: ['R'], chaser: ['L'] }).state.result).toBe('runner')
   expect(a.lane).toBe(0)
 })
-it('ends at exactly 3600 untouched ticks', () => {
+it('ends at exactly 3600 ticks when the runner is out of reach', () => {
   let state = initial()
-  while (!state.result) state = step(state, [], { runner: [], chaser: [] }).state
+  while (!state.result) state = step(state, [], { runner: state.tick ? [] : ['R'], chaser: [] }).state
   expect([state.tick, state.result]).toEqual([3600, 'runner'])
 })
 it('round trips a finished recording and selects it for the other role', async () => {
@@ -238,4 +238,16 @@ it('catches when a setback moves the runner past the chaser in the same lane (F-
   expect(next.result).toBe('chaser')
   const apart = { ...state, chaser: { ...state.chaser, lane: 1 } }
   expect(step(apart, items, { runner: [], chaser: [] }).state.result).toBe(null)
+})
+
+it('lets a clean chaser catch a clean runner before the timer, but not one that is set back (F-08)', () => {
+  const closing = c.speed.chaser - c.speed.runner
+  expect((c.lead - c.catchDistance) / closing).toBeLessThan(c.seconds)
+  let state = initial()
+  while (!state.result) state = step(state, [], { runner: [], chaser: [] }).state
+  expect(state.result).toBe('chaser')
+  expect(state.tick).toBeGreaterThan(limit * 0.75)
+  state = { ...initial(), chaser: actor(-c.penalty) }
+  while (!state.result) state = step(state, [], { runner: [], chaser: [] }).state
+  expect([state.result, state.tick]).toEqual(['runner', limit])
 })
