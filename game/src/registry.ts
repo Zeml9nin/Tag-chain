@@ -1,3 +1,4 @@
+import type { Lang } from './strings'
 import type { Role, Slot } from './types'
 /** Stable identifiers are persisted. */
 export class Registry<T extends { id: string }> {
@@ -23,6 +24,8 @@ export interface Cosmetic {
 export interface MapTheme {
   id: string
   cityId: string
+  /** City name shown in the menu, per language. */
+  name: Record<Lang, string>
   palette: { sky: number; road: number; leaves: number }
   buildings: number[]
   props: ('flags' | 'trees' | 'lights')[]

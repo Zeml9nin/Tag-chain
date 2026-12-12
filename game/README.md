@@ -49,9 +49,9 @@ For v2, retain the v1 interface and change the migration input to a discriminate
 
 ## Add a city map theme
 
-1. Export a MapTheme in a new definition file such as `game/src/lviv.ts`. Give it unique id and cityId values, a palette, nonempty building colours and supported props. A theme changes art only, never the course.
+1. Export a MapTheme in a new definition file such as `game/src/lviv.ts`. Give it unique id and cityId values, a `name` in every language (`{ uk: 'Львів', en: 'Lviv' }`), a palette, nonempty building colours and supported props. A theme changes art only, never the course.
 2. Import the definition in `game/src/content.ts` and call `content.themes.register(lviv)`.
-3. Set authorTheme in `game/src/config.ts` to its ID for new local recordings. Update the title city in both tables in `game/src/strings.ts`. Switch roles to see the author's theme.
+3. To make it the local player's city, add `home.theme = 'lviv-day'` after that line in `game/src/content.ts`. New recordings then carry it, and the menu shows its name. Switch roles to see the author's theme.
 
 New obstacles reuse jump, slide or block rules. Register a definition with a stable ID. Course weights live in `config.course` and are part of the v1 contract: adding an obstacle there changes every published course, so it needs a new recording version. Character definitions set role colours and pattern. The two role IDs are fixed in this MVP.
 

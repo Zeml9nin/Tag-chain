@@ -4,7 +4,6 @@ export const strings = {
     first: 'TAG',
     second: 'CHAIN',
     name: 'Доганялки / У квача',
-    city: 'Київ',
     language: 'EN',
     runner: 'Тікати',
     chaser: 'Доганяти',
@@ -33,7 +32,6 @@ export const strings = {
     first: 'TAG',
     second: 'CHAIN',
     name: 'Street tag',
-    city: 'Kyiv',
     language: 'УКР',
     runner: 'Run away',
     chaser: 'Chase',
@@ -59,3 +57,5 @@ export const strings = {
     saved: 'Recording saved',
   },
 }
+/** Supported UI languages. */
+export type Lang = keyof typeof strings
