@@ -11,6 +11,12 @@ export const config = {
   firstRow: 32,
   hitTicks: 18,
   bundle: 100,
+  /**
+   * Bundles per course: count min..max with these weights (mean 3, about $300 per 40 s run, so on average
+   * $1,000 takes at least 2 minutes of running), placed between first and last seconds, jitter is the share
+   * of each slot used for random placement (the rest keeps bundles at least 3.5 s apart).
+   */
+  cash: { min: 2, max: 4, weights: [0.2, 0.6, 0.2], first: 3, last: 38, jitter: 0.6 },
   bribe: 1000,
   grace: 2,
   setback: 1.5,

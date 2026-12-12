@@ -28,22 +28,32 @@ export function pose(item: Item, tick: number) {
   const age = tick - (item.strike ?? Infinity)
   return { lane, lean, slide, age, open: age >= 0 && age < c.stun * c.hz }
 }
-/** Fixed seed determines each officer's independent, adjacent sidesteps. */
+/** Course revision. Bump whenever generate() changes, so stored recordings made on another course are skipped. */
+export const courseRevision = 2
+/** Fixed seed determines each officer's independent, adjacent sidesteps. Bundles sit where no officer stands. */
 export function generate(seed: number) {
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const items: Item[] = []
   const end = c.lead + c.seconds * c.speed.runner
-  // Enforce the pace at every prefix, including runs ending early.
-  const interval = (c.bundle * 120) / 1000
-  for (let i = 1; i <= Math.floor(c.seconds / interval); i++) {
-    const z = c.lead + interval * i * c.speed.runner
-    items.push({ z, lane: Math.floor(random() * 3) - 1, obstacle: content.obstacles.get('bundle') })
+  // 2 to 4 bundles (weights in config, mean 3), at irregular times: one jittered slot per bundle.
+  // The LCG's first draw barely moves across nearby seeds, so the count uses a mixed copy of the seed.
+  let h = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+  const roll = ((h ^ (h >>> 16)) >>> 0) / 4294967296
+  let count = c.cash.min
+  for (let acc = 0; count < c.cash.max && roll >= (acc += c.cash.weights[count - c.cash.min]); ) count++
+  const slot = (c.cash.last - c.cash.first) / count
+  for (let i = 0; i < count; i++) {
+    const t = c.cash.first + slot * (i + random() * c.cash.jitter)
+    items.push({ z: c.lead + t * c.speed.runner, lane: Math.floor(random() * 3) - 1, obstacle: content.obstacles.get('bundle') })
   }
   const bundles = items.slice()
   let helpRow = 0
   for (let row = 0, z = c.firstRow; z < end + 10; row++, z += c.row) {
     if (row % 4 === 0) helpRow = row + Math.floor(random() * 4)
-    const spot = bundles.some((b) => Math.abs(b.z - z) < 6) ? z - 7 : z
+    // Keep every bundle clear of officers: move a clashing officer 7 m to the nearer side of it.
+    const clash = bundles.find((b) => Math.abs(b.z - z) < 6)
+    const spot = clash ? clash.z + (z >= clash.z ? 7 : -7) : z
     const officer = content.obstacles.get(['leather', 'cap', 'navy'][Math.floor(random() * 3)])
     const lane = Math.floor(random() * 3) - 1
     const moves: NonNullable<Item['moves']> = []
