@@ -288,8 +288,8 @@ export function crowd(scene: T.Scene, items: Item[], photo: boolean, map?: T.Tex
       if (item.helper && age >= -80 && age < 180) {
         const inRoad = clamp((age + 80) / 72) * clamp((110 - age) / 85)
         const sx = (1 - inRoad) * side * 5.25 + inRoad * (x - 1)
-        // Wind up, swing through the strike, hold the bag high for a moment, then lower it.
-        const swing = age < 0 ? clamp(1 + age / 30) : clamp(1 - (age - 10) / 30)
+        // Wind up, swing through the strike, hold the bag up for 0.75 s so it reads from afar, then lower it.
+        const swing = age < 0 ? clamp(1 + age / 30) : clamp(1 - (age - 45) / 30)
         person(item.helper, sx, -item.z + 0.32, inRoad > 0.95 ? 0 : time * 8, 0, swing)
         if (age >= 0 && age < 25)
           for (let k = 0; k < 8; k++) {

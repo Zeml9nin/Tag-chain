@@ -14,7 +14,7 @@ The build is served below `/Tag-chain/` (GitHub Pages). For another host or path
 
 Choose Runner to escape for 40 simulation seconds or Chaser to tag the runner. Switch lanes with left/right arrows, A/D, or a sideways swipe. Watch the officer's lean and amber chevron before a sidestep. A hit costs 3 m. Pedestrians sometimes swing a bag, clearing a lane for both players for 3 seconds.
 
-The runner can collect three $100 bundles. On the first touch, a runner with $1,000 automatically pays the chaser, gains two seconds of immunity and sets the chaser back by 1.5 seconds of travel. Each payment doubles the next price. Insufficient funds end the run. The local wallet carries over, while the price resets. A touch requires matching lanes and a gap below 1.15 m or a same-tick crossing.
+The runner can collect two to four $100 bundles per course (three on most courses). On the first touch, a runner with $1,000 automatically pays the chaser, gains two seconds of immunity and sets the chaser back by 1.5 seconds of travel. Each payment doubles the next price. Insufficient funds end the run. The local wallet carries over, while the price resets. A touch requires matching lanes and a gap below 1.15 m or a same-tick crossing.
 
 Both roles see an eased 1.6 s orbit for close passes, payments, pedestrian help and the result. Events share five seconds of cooldown. A final turn can bypass that cooldown. Reduce camera motion disables turns and time scaling.
 
@@ -47,7 +47,7 @@ The store takes the local role and returns an opposite-role recording. It prefer
 
 Tick zero is the first step. L and R change lane. Legacy J and S are parsed and ignored. Equal-tick actions keep insertion order. After the final action the opponent continues without new inputs. The result is the winning role. Depth zero identifies a scripted recording. A new recording carries the course seed, the author's own city, theme and cosmetic IDs. The opponent selects the current street. The course depends only on the seed, so a recording replays the same in any city. Kyiv is the only included city.
 
-Version 2 adds startWallet. The local author starts from `tag-chain.wallet.v2`, the opponent from its recording. The same pair of recordings on the same seed reproduces the same transfers. The store leaves v1 keys untouched and rejects v1 data in v2. For future versions, use an explicit version branch and version the simulation if rules change.
+Version 2 adds startWallet. The local author starts from `tag-chain.wallet.v2`, the opponent from its recording. The same pair of recordings on the same seed reproduces the same transfers. The store leaves v1 keys untouched and rejects v1 data in v2. For future versions, use an explicit version branch and version the simulation if rules change. Recordings also carry `course`, the course generator revision (`courseRevision` in `world.ts`, now 2). Stored recordings from another revision (none means 1) are skipped, not deleted, because their inputs would replay on a different course. Bump it whenever `generate()` changes.
 
 ## Add a cosmetic
 
