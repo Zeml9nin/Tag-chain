@@ -2,6 +2,8 @@ import { strings, type Lang } from './strings'
 import { content, home } from './content'
 import { config as c, limit } from './config'
 import type { Bus, Role } from './types'
+import type { Tier } from './look'
+import type { Setting } from './tier'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -16,22 +18,57 @@ function help() {
   const s = strings[lang]
   return matchMedia('(pointer:coarse)').matches ? s.touch : s.help
 }
+/** Graphics control shown in the menu: the setting, the tier in effect and download state. */
+export interface Graphics {
+  setting: Setting
+  tier: Tier
+  failed: boolean
+  change: (setting: Setting) => void
+}
+function graphicsControl(g: Graphics) {
+  const s = strings[lang]
+  const names: Record<Setting, string> = { auto: s.auto, lite: s.lite, medium: s.medium, high: s.high }
+  const choices = (['auto', 'lite', 'medium', 'high'] as const).map((k) => {
+    const text = k === 'auto' ? `${names.auto} (${names[g.tier]})` : names[k]
+    return `<option value="${k}"${k === g.setting ? ' selected' : ''}>${text}</option>`
+  })
+  const note = g.failed ? ` (${s.photoFailed})` : ''
+  return `<label class="gfx">${s.graphics} <select>${choices.join('')}</select>${note}</label>`
+}
+/** Show download progress (0..1) under the title, or hide it with null. */
+export function progress(fraction: number | null) {
+  const bar = main.querySelector<HTMLElement>('#load')
+  if (!bar) return
+  bar.hidden = fraction === null
+  bar.querySelector('span')!.style.width = `${Math.round((fraction ?? 0) * 100)}%`
+}
+/** Full-screen loading screen with a progress bar (0..1), shown before a run while photo assets download. */
+export function loading(fraction: number) {
+  if (!main.querySelector('article #load')) {
+    const s = strings[lang]
+    main.innerHTML = `<article><strong>${s.loading}</strong><div id="load"><span></span></div></article>`
+  }
+  progress(fraction)
+}
 /** Role selection. */
-export function menu(start: (role: Role) => void, error = false) {
+export function menu(start: (role: Role) => void, error = false, graphics?: Graphics) {
   const s = strings[lang]
   document.documentElement.lang = lang
   document.title = s.first + ' ' + s.second + s.dot + s.name
   main.innerHTML = `
     <header><b><i></i>${content.themes.get(home.theme).name[lang]}</b><button id="lang">${s.language}</button></header>
     <section><h1>${s.first} <em>${s.second}</em></h1>
-    <strong>${error ? s.error : s.name}</strong></section>
+    <strong>${error ? s.error : s.name}</strong><div id="load" hidden><span></span></div></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
-    <p>${help()}</p><label><input type="checkbox" ${reduced ? 'checked' : ''}>${s.reduce}</label></footer>`
+    <p>${help()}</p><label><input type="checkbox" ${reduced ? 'checked' : ''}>${s.reduce}</label>
+    ${graphics ? graphicsControl(graphics) : ''}</footer>`
   button('#lang', () => {
     lang = lang === 'uk' ? 'en' : 'uk'
-    menu(start, error)
+    menu(start, error, graphics)
   })
+  const select = main.querySelector('select')
+  if (select && graphics) select.onchange = () => graphics.change(select.value as Setting)
   main.querySelector('input')!.onchange = (e) => {
     reduced = (e.target as HTMLInputElement).checked
   }
