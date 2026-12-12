@@ -93,7 +93,9 @@ export function step(
     tick,
   })
   let result: Role | null = null
-  if (caught(runner, chaser)) {
+  // Passing through each other in one tick (e.g. a collision setback) also counts as a touch.
+  const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
+  if (caught(runner, chaser) || (crossed && runner.lane === chaser.lane)) {
     result = 'chaser'
     emit('caught', undefined)
   } else if (tick >= limit) result = 'runner'

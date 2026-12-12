@@ -19,7 +19,7 @@ Choose Runner to escape for 60 simulation seconds or Chaser to tag the runner. S
 | Slide under blue gates | Down or S | Swipe down |
 | Avoid red X blocks | Change lanes | Swipe sideways |
 
-Coins mark safe lanes. A collision costs three metres. A catch requires equal lanes and an absolute gap strictly below 1.15 m after both characters move. A catch on the last tick wins for the chaser. The HUD shows the absolute gap, including after a pass.
+Coins mark safe lanes. A collision costs three metres. A catch requires equal lanes after both characters move and either an absolute gap strictly below 1.15 m or the two passing each other during that tick. A catch on the last tick wins for the chaser. The HUD shows the absolute gap, including after a pass.
 
 The runner camera orbits on a cleared pink barrier, a gap drop of at least 1.5 m in one tick, or the chaser closing to 2.1 m or catching the runner. A one-second orbit uses an eased quarter-speed interval with an eight-second real-time cooldown from its start. Inputs stay active during play. A final orbit can finish after the winning tick. Reduce camera motion disables the orbit and time scaling.
 
