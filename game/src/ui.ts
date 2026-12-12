@@ -1,9 +1,10 @@
 import { strings, type Lang } from './strings'
 import { content, home } from './content'
-import { config as c, limit } from './config'
+import { config as c } from './config'
 import type { Bus, Role } from './types'
 import type { Tier } from './look'
-import type { Setting } from './tier'
+import { length, type Route } from './routes'
+import type { Setting, Quality } from './tier'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -20,6 +21,7 @@ function help() {
 }
 /** Graphics control shown in the menu: the setting, the tier in effect and download state. */
 export interface Graphics {
+  reason: Quality['reason']
   setting: Setting
   tier: Tier
   failed: boolean
@@ -27,13 +29,13 @@ export interface Graphics {
 }
 function graphicsControl(g: Graphics) {
   const s = strings[lang]
-  const names: Record<Setting, string> = { auto: s.auto, lite: s.lite, medium: s.medium, high: s.high }
-  const choices = (['auto', 'lite', 'medium', 'high'] as const).map((k) => {
+  const names: Record<Setting, string> = { auto: s.auto, lite: s.lite, medium: s.medium, max: s.max }
+  const choices = (['auto', 'lite', 'medium', 'max'] as const).map((k) => {
     const text = k === 'auto' ? `${names.auto} (${names[g.tier]})` : names[k]
     return `<option value="${k}"${k === g.setting ? ' selected' : ''}>${text}</option>`
   })
   const note = g.failed ? ` (${s.photoFailed})` : ''
-  return `<label class="gfx">${s.graphics} <select>${choices.join('')}</select>${note}</label>`
+  return `<label class="gfx">${s.graphics} <select>${choices.join('')}</select>${note}</label><div class="reason">${names[g.tier]}${g.setting === 'auto' || g.reason === 'drops' || g.reason === 'warning' ? ' &middot; ' + s[g.reason] : ''}</div>`
 }
 /** Show download progress (0..1) under the title, or hide it with null. */
 export function progress(fraction: number | null) {
@@ -83,7 +85,7 @@ export function hud(bus: Bus, role: Role) {
     <b id="time"></b><b id="score"></b></div>
     <div id="funds"></div>
     <div><span>${role === 'runner' ? s.danger : s.close}</span><meter min="0" max="1"></meter>
-    <span id="gap"></span></div></aside><output></output><small>${help()}</small>`
+    <span id="gap"></span></div></aside><div id="sign"></div><output></output><small>${help()}</small>`
   const meter = main.querySelector('meter')!
   const time = main.querySelector('#time')!,
     score = main.querySelector('#score')!,
@@ -100,7 +102,9 @@ export function hud(bus: Bus, role: Role) {
   bus.on('bribe', (amount) => notify(s.paid + s.sep + s.currency + amount))
   bus.on('help', (grandma) => notify(grandma ? s.grandma : s.woman))
   bus.on('distanceChanged', (e) => {
-    time.textContent = Math.ceil((limit - e.tick) / c.hz) + s.s
+    time.textContent = [Math.floor(e.tick / c.hz / 60), Math.floor(e.tick / c.hz) % 60]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':')
     score.textContent = Math.floor(e.metres) + s.m
     tick = e.tick
     if (tick > until) note.textContent = ''
@@ -142,4 +146,14 @@ export function result(
     <button id="back">${s.menu}</button></div><p>${saved ? s.saved : s.error}</p></article>`
   button('#retry', retry)
   button('#back', back)
+}
+/** Announce each transition two seconds before the seam. */
+export function sign(route: Route, z: number) {
+  const node = main.querySelector<HTMLElement>('#sign')
+  if (!node) return
+  const i = Math.floor(z / length)
+  const next = route.at(i + 1)
+  const name = next.turn ? (next.turn < 0 ? 'left' : 'right') : next.type.id
+  const labels: Record<string, string> = strings[lang].signs
+  node.textContent = (i + 1) * length - z < 24 ? labels[name] : ''
 }
