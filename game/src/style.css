@@ -2,7 +2,15 @@
 body{height:100dvh;margin:0;background:linear-gradient(var(--sky,#62ccff),#fff6db 53%,#53618a 54%);color:white;
 font:700 16px Arial,sans-serif;overflow:hidden;user-select:none;touch-action:none}
 canvas,main{position:fixed;inset:0}
-main{pointer-events:none;text-align:center}
+main{pointer-events:none;text-align:center;z-index:2}
+body.photo{background:#c4d0db}
+body.photo::after{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;
+background:radial-gradient(ellipse at 50% 45%,transparent 58%,rgba(12,16,28,.32))}
+.gfx{display:block;margin-top:8px}
+select{pointer-events:auto;font:inherit;border-radius:8px;border:0;padding:3px 6px;background:#d0ddff;color:#101f42}
+#load{width:min(60%,320px);height:6px;margin:12px auto 0;border-radius:3px;background:#101f4288;overflow:hidden}
+#load span{display:block;height:100%;width:0;background:#ffdc2f;transition:width .2s}
+#load[hidden]{display:none}
 button,label{pointer-events:auto;cursor:pointer}
 header,aside div,.buttons{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header,aside{position:absolute;top:max(15px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(94%,900px)}

@@ -1,5 +1,6 @@
 import type { Lang } from './strings'
 import type { Role, Slot } from './types'
+import type { CharacterLook, StreetLook } from './look'
 /** Stable identifiers are persisted. */
 export class Registry<T extends { id: string }> {
   private entries = new Map<string, T>()
@@ -31,6 +32,8 @@ export interface MapTheme {
   palette: { sky: number; road: number; leaves: number }
   buildings: number[]
   props: ('flags' | 'trees' | 'lights')[]
+  /** Optional photo look, downloaded only on the medium and high tiers. Lite always uses the fields above. */
+  photo?: () => Promise<StreetLook>
 }
 /** A block can only be avoided by changing lanes. */
 export interface Obstacle {
@@ -46,4 +49,6 @@ export interface Character {
   pants: number
   hat: number
   pixel: boolean
+  /** Optional photo look, downloaded only on the medium and high tiers. */
+  photo?: () => Promise<CharacterLook>
 }
