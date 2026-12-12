@@ -1,8 +1,9 @@
-import { strings } from './strings'
+import { strings, type Lang } from './strings'
+import { content, home } from './content'
 import { config as c, limit } from './config'
 import type { Bus, Role } from './types'
 const main = document.querySelector('main')!
-let lang: keyof typeof strings = navigator.language.startsWith('uk') ? 'uk' : 'en'
+let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 /** Read motion preference at run start. */
 export function reduceMotion() {
@@ -19,9 +20,9 @@ function help() {
 export function menu(start: (role: Role) => void, error = false) {
   const s = strings[lang]
   document.documentElement.lang = lang
-  document.title = s.first + ' ' + s.second + ' • ' + s.name
+  document.title = s.first + ' ' + s.second + s.dot + s.name
   main.innerHTML = `
-    <header><b><i></i>${s.city}</b><button id="lang">${s.language}</button></header>
+    <header><b><i></i>${content.themes.get(home.theme).name[lang]}</b><button id="lang">${s.language}</button></header>
     <section><h1>${s.first} <em>${s.second}</em></h1>
     <strong>${error ? s.error : s.name}</strong></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
@@ -49,7 +50,7 @@ export function hud(bus: Bus, role: Role) {
     gap = main.querySelector('#gap')!
   bus.on('distanceChanged', (e) => {
     time.textContent = Math.ceil((limit - e.tick) / c.hz) + s.s
-    score.textContent = Math.floor(e.metres) + s.m + '  🟡 ' + e.coins
+    score.textContent = Math.floor(e.metres) + s.m + s.coin + e.coins
     meter.value = 1 - Math.min(1, e.gap / (c.lead * 1.5))
     gap.textContent = e.gap.toFixed(1) + s.m
   })
@@ -71,7 +72,7 @@ export function result(
   const s = strings[lang]
   main.innerHTML = `<article><strong>${s.chain} ${depth}</strong>
     <h2>${role === winner ? s.win : s.loss}</h2><p>${winner === 'runner' ? s.escaped : s.tagged}</p>
-    <p>${Math.floor(metres)} ${s.m}　•　${s.coins} ${coins}</p>
+    <p>${Math.floor(metres)} ${s.m}${s.sep}${s.coins} ${coins}</p>
     <div class="buttons"><button id="retry">${s.retry}</button>
     <button id="back">${s.menu}</button></div><p>${saved ? s.saved : s.error}</p></article>`
   button('#retry', retry)

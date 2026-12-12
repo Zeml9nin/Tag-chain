@@ -1,11 +1,14 @@
+import type { Lang } from './strings'
 import type { Role, Slot } from './types'
 /** Stable identifiers are persisted. */
 export class Registry<T extends { id: string }> {
   private entries = new Map<string, T>()
+  /** Add a definition. Throws on a duplicate id. */
   register(def: T) {
     if (this.entries.has(def.id)) throw Error(def.id)
     this.entries.set(def.id, def)
   }
+  /** Look up a definition. Throws on an unknown id. */
   get(id: string) {
     const def = this.entries.get(id)
     if (!def) throw Error(id)
@@ -19,14 +22,15 @@ export interface Cosmetic {
   tint?: number
   animation?: 'flee-react' | 'win-dance'
 }
-/** A weighted course and its street art direction. */
+/** Street art direction only. Courses do not depend on the theme, so recordings replay in any city. */
 export interface MapTheme {
   id: string
   cityId: string
+  /** City name shown in the menu, per language. */
+  name: Record<Lang, string>
   palette: { sky: number; road: number; leaves: number }
   buildings: number[]
   props: ('flags' | 'trees' | 'lights')[]
-  weights: Record<string, number>
 }
 /** A block can only be avoided by changing lanes. */
 export interface Obstacle {

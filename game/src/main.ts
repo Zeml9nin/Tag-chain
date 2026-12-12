@@ -34,7 +34,7 @@ async function start(role: Role) {
     const author = load(recording),
       other = load(opponent)
     const designs = role === 'runner' ? { runner: author, chaser: other } : { runner: other, chaser: author }
-    const items = course(opponent.seed, other.theme)
+    const items = course(opponent.seed)
     closeMenu()
     closeMenu = () => {}
     play(recording, opponent, render(designs, items, other.theme), items)

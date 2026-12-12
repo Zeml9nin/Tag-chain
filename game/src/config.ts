@@ -1,9 +1,8 @@
 /** Simulation values are part of the v1 recording contract. Distances in metres. */
 export const config = {
   hz: 60,
-  authorTheme: 'kyiv-day',
   seconds: 60,
-  lead: 8,
+  lead: 6.5,
   lane: 2.4,
   speed: { runner: 11, chaser: 11.1 },
   catchDistance: 1.15,
@@ -17,6 +16,8 @@ export const config = {
   botLead: 6,
   botSkip: 4,
   frameLimit: 0.1,
+  /** Obstacle weights for every course. Part of the v1 contract: changing them changes published courses. */
+  course: { rail: 3, gate: 3, box: 3, star: 2 },
   camera: { cooldown: 8, duration: 1, slow: 0.25, sharp: 1.5, close: 2.1 },
   rating: 1000,
   swipe: 22,

@@ -9,12 +9,13 @@ The opponent is a recording of a previous run, replayed in the opposite role.
 Each finished run is saved as a recording and can be used as the opponent of a later run.
 
 ## Outcome rules
-- Chaser wins when it touches the runner: same lane and |z distance| < `CATCH_DISTANCE` on the same tick.
+- Chaser wins when it touches the runner: same lane and either |z distance| < `CATCH_DISTANCE` on the same tick, or the two pass each other during that tick (the sign of runner z - chaser z changes).
 - Runner wins when the timer (default 60 s) ends untouched.
 
 ## Characters
 - Runner: man in a hoodie and a pink cap.
 - Chaser: man in a pixel-pattern uniform (stylised, no real insignia).
+- The small blue-yellow flag patch on the chaser's sleeve is intentional (owner decision, patch v1). It is not counted as insignia.
 
 ## Camera
 For the runner, a cinematic 360-degree orbit with slow motion fires on:

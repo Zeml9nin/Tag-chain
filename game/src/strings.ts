@@ -4,7 +4,6 @@ export const strings = {
     first: 'TAG',
     second: 'CHAIN',
     name: 'Доганялки / У квача',
-    city: 'Київ',
     language: 'EN',
     runner: 'Тікати',
     chaser: 'Доганяти',
@@ -28,12 +27,14 @@ export const strings = {
     error: 'Запис недоступний',
     saving: 'Збереження…',
     saved: 'Запис збережено',
+    dot: ' • ',
+    coin: '  🟡 ',
+    sep: '　•　',
   },
   en: {
     first: 'TAG',
     second: 'CHAIN',
     name: 'Street tag',
-    city: 'Kyiv',
     language: 'УКР',
     runner: 'Run away',
     chaser: 'Chase',
@@ -57,5 +58,10 @@ export const strings = {
     error: 'Recording unavailable',
     saving: 'Saving…',
     saved: 'Recording saved',
+    dot: ' • ',
+    coin: '  🟡 ',
+    sep: '　•　',
   },
 }
+/** Supported UI languages. */
+export type Lang = keyof typeof strings

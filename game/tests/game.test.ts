@@ -17,7 +17,7 @@ function local() {
 }
 function play(opponent: RunRecording) {
   const read = reader(opponent)
-  const items = course(opponent.seed, load(opponent).theme)
+  const items = course(opponent.seed)
   let state = initial()
   const path = []
   while (!state.result) {
@@ -43,8 +43,7 @@ it('has five scripted recordings, supports either role and repeats every tick', 
     expect(run).toEqual(play(JSON.parse(JSON.stringify(opponent))))
     expect(run.state.tick).toBeLessThanOrEqual(limit)
   }
-  const theme = content.themes.get('kyiv-day')
-  expect(course(4, theme)).not.toEqual(course(5, theme))
+  expect(course(4)).not.toEqual(course(5))
 })
 it('uses strict distance, either order, same lane, after both actions', () => {
   const a = actor(0),
@@ -60,9 +59,9 @@ it('uses strict distance, either order, same lane, after both actions', () => {
   expect(step(state, [], { runner: ['R'], chaser: ['L'] }).state.result).toBe('runner')
   expect(a.lane).toBe(0)
 })
-it('ends at exactly 3600 untouched ticks', () => {
+it('ends at exactly 3600 ticks when the runner is out of reach', () => {
   let state = initial()
-  while (!state.result) state = step(state, [], { runner: [], chaser: [] }).state
+  while (!state.result) state = step(state, [], { runner: state.tick ? [] : ['R'], chaser: [] }).state
   expect([state.tick, state.result]).toEqual([3600, 'runner'])
 })
 it('round trips a finished recording and selects it for the other role', async () => {
@@ -76,7 +75,7 @@ it('round trips a finished recording and selects it for the other role', async (
   ]
   const inputs = reader(r),
     other = reader(opponent),
-    items = course(r.seed, load(r).theme)
+    items = course(r.seed)
   let state = initial()
   while (!state.result) state = step(state, items, { runner: inputs(state.tick), chaser: other(state.tick) }).state
   r.durationTicks = state.tick
@@ -151,13 +150,14 @@ it('keeps earlier recordings eligible when two runners play before a chaser', as
 it('resolves a different opponent city and cosmetic without changing local authorship', () => {
   const localAuthor = create('runner')
   const theme = load(localAuthor).theme
-  content.themes.register({ ...theme, id: 'test-map', cityId: 'test-city' })
+  content.themes.register({ ...theme, id: 'test-map', cityId: 'test-city', buildings: [0x445566] })
   content.cosmetics.register({ id: 'test-cap', slot: 'cap', tint: 0x112233 })
   const opponent = create('chaser')
   opponent.cityId = 'test-city'
   opponent.mapThemeId = 'test-map'
   opponent.cosmetics.cap = 'test-cap'
   expect(load(opponent).theme.id).toBe('test-map')
+  expect(load(opponent).theme.buildings).not.toEqual(theme.buildings)
   expect(load(opponent).equipment.find(item => item.slot === 'cap')?.tint).toBe(0x112233)
   expect(create('runner', opponent).cityId).toBe(localAuthor.cityId)
 })
