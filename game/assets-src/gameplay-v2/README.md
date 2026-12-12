@@ -17,3 +17,7 @@ Rules as in `../README.md`: sources only, never copied into Vite `public/` or `d
 | `icons-hud.jpg` | Eight HUD icons on magenta (bundle, wallet, handover, bag, badge, orbit, heart, timer) |
 
 | `seq-caught-1/2/3.jpg` | Optional "caught" storyboard, 15 frames on magenta: the runner is run down by two men beside a van and taken into it. Source for a cut-scene made of sprite frames; sources only, never shipped as they are |
+| `pavement-shopfronts-atlas.jpg` | Version 3 atlas, 4x4: shop windows, shutter, pharmacy cross (blank), bakery, flowers, kiosk, cafe, brick, plinth, awnings, door, blank sign, market stall, pavement, tree grate. Several cells have magenta backgrounds to key out |
+| `ref-street-props.jpg` | Version 3 props: bin, bench, bus stop, kiosk, bollard, bike rack, planter, pedestrian light, lamp, fountain, playground, parked hatchback (a real model badge may show; reference only) |
+| `ref-crowd.jpg` | Version 3 background pedestrians: schoolboy, businessman, girl in hoodie, old man with stick |
+| `ref-traffic-people.jpg` | Version 3 moving hazards: cyclist, scooter courier with yellow box, pram, dog walker |
