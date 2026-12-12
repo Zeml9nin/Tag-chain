@@ -8,8 +8,8 @@ Make the run about reading people, not clearing objects: pick up cash, dodge pla
 ## Rules of the new game
 | Topic | Rule |
 |---|---|
-| Cash | Bundle = $100, in the safe lane. Pacing: at most $1,000 (10 bundles) in any 120 s of running |
-| Bribe | Touch with wallet >= price: pay, chaser gets the money, runner is immune ~2 s, chaser loses ~1.5 s. Price starts at $1,000 and doubles after every payment (1,000, 2,000, 4,000). Not enough money: the run ends |
+| Cash | Bundle = $100, in the safe lane. Pacing: never more than $1,000 per 120 s of running (about 3 bundles per 40 s run). The wallet is kept between runs |
+| Bribe | Touch with wallet >= price (wallet carries between runs, stored in the recording as starting cash): pay, chaser gets the money, runner is immune ~2 s, chaser loses ~1.5 s. Price starts at $1,000 and doubles after every payment (1,000, 2,000, 4,000). Not enough money: the run ends |
 | Officers | Sidestep across three lanes. Lane = function of (seed, officer, tick). A lean of 0.35 s or more before each move. Contact costs distance as today |
 | Grandmothers, women | Walk on the pavements. About one hit per four officers: a bag swing knocks an officer off the road, the lane is open for ~3 s. Visible from 20 m |
 | Controls | Left and right only. Jump and slide leave the game, stay in the recording alphabet |
@@ -18,7 +18,7 @@ Make the run about reading people, not clearing objects: pick up cash, dodge pla
 
 Owner decisions: price starts at $1,000 and doubles each time; $1,000 cannot be collected in under 2 minutes.
 
-**Conflict to settle:** a run lasts 60 s, so $1,000 would never be reachable in one run. Options: (1) run length 180 s, one constant (assumed in the prompt; about $1,500 per run, so one bribe for a clean run, the second at $2,000 is out of reach); (2) wallet carries between runs and enters the recording as starting cash (new recording field, more to build); (3) pacing of 60 s instead of 120 s. Default is (1) until the owner answers.
+**Settled by the owner:** a run can be shorter than 60 s. So the wallet is kept between runs on the device (saved locally) and each recording stores the starting wallet; the 2-minute pace is a cap on cash per second of running, about 3 bundles per run. Default run length 40 s, one constant.
 
 ## Steps
 1. **Wait for the skin.** Merge PR #8 first. Both change the render code.
