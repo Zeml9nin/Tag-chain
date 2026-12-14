@@ -1,4 +1,4 @@
-import { Registry, type Character, type Cosmetic, type MapTheme, type Obstacle } from './registry'
+import { Registry, type Character, type Cosmetic, type MapTheme, type Obstacle, type Piece } from './registry'
 import type { Slot } from './types'
 /** Single registration point for content packs. */
 export const content = {
@@ -6,6 +6,7 @@ export const content = {
   cosmetics: new Registry<Cosmetic>(),
   themes: new Registry<MapTheme>(),
   obstacles: new Registry<Obstacle>(),
+  music: new Registry<Piece>(),
 }
 /** Default loadout for new authors. */
 export const defaults: Record<Slot, string> = {
@@ -64,3 +65,11 @@ content.obstacles.register({id:'car',kind:'car',color:0x187599})
 content.obstacles.register({ id: 'pixel', kind: 'officer', color: 0x778451 })
 content.obstacles.register({ id: 'hoodie', kind: 'runner', color: 0x4a5566 })
 content.obstacles.register({ id: 'hoodie-pixel', kind: 'runner', color: 0x778451 })
+// Music (src/audio/music, game/ASSETS.md): CC0 Standard MIDI Files. Pieces sharing a use take turns.
+content.music.register({ id: 'frantic-boss-battle', uses: ['chase'], file: new URL('./audio/music/frantic-boss-battle.mid', import.meta.url).href })
+content.music.register({ id: 'mine-all-mine', uses: ['chase'], file: new URL('./audio/music/mine-all-mine.mid', import.meta.url).href })
+content.music.register({ id: 'movin-on', uses: ['chase'], file: new URL('./audio/music/movin-on.mid', import.meta.url).href })
+content.music.register({ id: 'maybe', uses: ['chase'], file: new URL('./audio/music/maybe.mid', import.meta.url).href })
+content.music.register({ id: 'lighthearted-battle-theme', uses: ['chase'], file: new URL('./audio/music/lighthearted-battle-theme.mid', import.meta.url).href })
+content.music.register({ id: 'do-you-remember', uses: ['menu', 'result'], file: new URL('./audio/music/do-you-remember.mid', import.meta.url).href })
+content.music.register({ id: 'ukr-oi-khodyt-son', uses: ['menu', 'result'], file: new URL('./audio/music/ukr-oi-khodyt-son.mid', import.meta.url).href })

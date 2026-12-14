@@ -5,6 +5,13 @@ import { places, stairs, steps, stepped } from './places'
 import type { Tier, StreetLook } from './look'
 import { Mesher, type UV } from './skins/kit'
 type V = [number, number, number]
+/** Order the lower corners as seen from the street. Increasing U then always points screen-right. */
+export function shopWall(mesh: Mesher, a: V, b: V, height: number, reverse: boolean, uv: UV, tint: number) {
+  const left = reverse ? b : a
+  const right = reverse ? a : b
+  mesh.quad(left, right, [right[0], right[1] + height, right[2]], [left[0], left[1] + height, left[2]], uv, tint)
+}
+
 /** Half-width of the carriageway (street, turn, crossing): parked cars stand between it and the lanes. */
 export const carriageway = 5.6
 /** Pavement: kerb on the left (road side) and the near facades on the right. */
@@ -70,6 +77,16 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   scene.add(props)
   const dummy = new T.Object3D(),
     color = new T.Color()
+  let tiles: ReturnType<typeof import('./visual/tiles').streetTiles> | undefined
+  function illuminate(cache: NonNullable<typeof tiles>) {
+    tiles = cache
+    tiles.attach(road, 'road')
+    tiles.attach(pavement, 'paving')
+    tiles.attach(wall, 'wall')
+    const shops = specials.get('shops')
+    if (shops) tiles.attach(shops, 'wall')
+    key = ''
+  }
   let key = ''
   function rebuild(z: number) {
     const center = Math.floor(Math.max(0, z) / length),
@@ -122,13 +139,16 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     }
     /** A 12 m block of facades at x, floors of 4 m up to height h; ground floor from the shops sheet if asked. */
     function facade(x: number, d: number, span: number, h: number, j: number, shops = false) {
+      tiles?.roof(x, d, span, h)
       const s = Math.sign(x)
       const u = (j % 24) / 48,
         v = j % 36 === 0 ? 0.125 : 0.5625
       const tint = photo ? 0xffffff : [0xf8c389, 0xa6c8c0, 0xcc9b83][Math.floor(j / 12) % 3]
-      for (let y = 4; y < h; y += 4) side(wall, x, d, d + span, y, y + 4, tint, [u, v + 0.19, u + 0.5, v + 0.34])
+      for (let y = 4; y < h; y += 4)
+        shopWall(mesh(wall), point(x, y, d), point(x, y, d + span), 4, s > 0, [u, v + 0.19, u + 0.5, v + 0.34], tint)
       const shop = shops && specials.get('shops')
-      side(shop || wall, x, d, d + span, 0, 4, tint, shop && photo ? [0.002, 0.503, 0.248, 0.747] : [u, v, u + 0.5, v + 0.187])
+      shopWall(mesh(shop || wall), point(x, 0, d), point(x, 0, d + span), 4, s > 0,
+        shop && photo ? [0.002, 0.503, 0.248, 0.747] : [u, v, u + 0.5, v + 0.187], tint)
       if (lite) for (let y = 6; y < h; y += 8) side(paint, x - s * 0.02, d + 2, d + span - 2, y, y + 1.4, 0x496782)
     }
     /** Facades of a side street, perpendicular to the path, from x0 outwards on one side. */
@@ -142,7 +162,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           const h = 12 + ((x | 0) % 3) * 4
           const tint = photo ? 0xffffff : [0xf2b27e, 0x9cc0b8, 0xd8a28a][Math.floor(x / 12) % 3]
           for (let y = 0; y < h; y += 4)
-            mesh(wall).quad(point(s * x, y, d + 2.6 * e), point(s * (x + 12), y, d + 2.6 * e), point(s * (x + 12), y + 4, d + 2.6 * e), point(s * x, y + 4, d + 2.6 * e), [0, 0.5625 + (y ? 0.19 : 0), 0.5, 0.5625 + (y ? 0.34 : 0.187)], tint)
+            shopWall(mesh(wall), point(s * x, y, d + 2.6 * e), point(s * (x + 12), y, d + 2.6 * e), 4, s !== e,
+              [0, 0.5625 + (y ? 0.19 : 0), 0.5, 0.5625 + (y ? 0.34 : 0.187)], tint)
         }
       }
       // Centre line of the side road.
@@ -166,10 +187,15 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         kind = s.type.id,
         place = places.get(kind),
         before = places.get(route.typeAt(s.index - 1).id)
+      if (tiles) {
+        const origin = path(0, start)
+        tiles.section(s.index, kind, origin.x, origin.z, origin.yaw)
+      }
       const own = ['courtyard', 'park', 'underpass'].includes(kind)
       const detail = kind === 'pavement' ? 'shops' : own ? kind : ''
       if (detail && photo?.detail && !specials.has(detail)) {
         const mat = material()
+        if (detail === 'shops') tiles?.attach(mat, 'wall')
         specials.set(detail, mat)
         photo
           .detail(detail)
@@ -439,6 +465,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   }
   return {
     rebuild,
+    illuminate,
     dispose() {
       for (const mat of [road, wall, paint, pavement, shade, ...specials.values()]) {
         mat.dispose()

@@ -1,0 +1,355 @@
+import * as T from 'three'
+import type { Pose, Tier } from '../look'
+import { pose, type Rig } from '../skins/poses'
+import { Gait, skeleton, styles, type BoneSpec, type Traits } from './gait'
+
+/**
+ * Max-tier characters built by tools/make-humans.mjs from MakeHuman sources (CC0, see game/ASSETS.md):
+ * one skinned mesh, a 21-bone skeleton in the rest pose of skins/poses.ts, a colour atlas and a normal atlas.
+ * Running is driven by gait.ts (feet planted on the road); the other poses are those of skins/poses.ts.
+ */
+const files = import.meta.glob<string>('./humans/*.{bin,webp}', { query: '?url', import: 'default', eager: true })
+const url = (name: string) => files[`./humans/${name}`]
+
+export type HumanName = 'mh-runner' | 'mh-chaser' | 'mh-grandmother' | 'mh-woman'
+/** Standing height in metres; the files are all built with the hips at 0.94 m. */
+const heights: Record<HumanName, number> = { 'mh-runner': 1.78, 'mh-chaser': 1.82, 'mh-grandmother': 1.58, 'mh-woman': 1.67 }
+
+export interface HumanHeader {
+  vertices: number
+  indices: number
+  /** Indices before this draw opaque; the rest (hair, brows, lashes) are alpha-tested. */
+  opaque: number
+  min: [number, number, number]
+  size: [number, number, number]
+  bones: BoneSpec[]
+  height: number
+  /** The heroes carry a second, richer index list for the max tier over the same vertices. */
+  detail?: { indices: number; opaque: number }
+  /**
+   * Cloth printed at load with the generated pixel pattern: atlas rectangles [u0, v0, u1, v1, sx, sy], uv times
+   * (sx, sy) giving pattern tiles. Inside them the atlas holds only the shading (grey 128 = unchanged pattern).
+   */
+  pattern?: number[][]
+}
+/** Split a .bin into its header and typed arrays. Pure, so it runs in tests. */
+export function decode(buffer: ArrayBuffer) {
+  const view = new DataView(buffer)
+  if (new TextDecoder().decode(new Uint8Array(buffer, 0, 4)) !== 'TCH1') throw new Error('not a character file')
+  const length = view.getUint32(4, true)
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, length))) as HumanHeader
+  let at = 8 + length
+  const take = <A>(make: (offset: number, count: number) => A, count: number, bytes: number) => {
+    at = (at + 3) & ~3
+    const a = make(at, count)
+    at += count * bytes
+    return a
+  }
+  const v = header.vertices
+  const q = take((o, n) => new Uint16Array(buffer, o, n), v * 3, 2)
+  const n8 = take((o, n) => new Int8Array(buffer, o, n), v * 4, 1)
+  const uv = take((o, n) => new Uint16Array(buffer, o, n), v * 2, 2)
+  const joints = take((o, n) => new Uint8Array(buffer, o, n), v * 4, 1)
+  const weights = take((o, n) => new Uint8Array(buffer, o, n), v * 4, 1)
+  const index = take((o, n) => new Uint16Array(buffer, o, n), header.indices, 2)
+  const detail = header.detail ? take((o, n) => new Uint16Array(buffer, o, n), header.detail.indices, 2) : null
+  const position = new Float32Array(v * 3)
+  const normal = new Float32Array(v * 3)
+  for (let i = 0; i < v; i++)
+    for (let a = 0; a < 3; a++) {
+      position[i * 3 + a] = header.min[a] + (q[i * 3 + a] / 65535) * header.size[a]
+      normal[i * 3 + a] = n8[i * 4 + a] / 127
+    }
+  return { header, position, normal, uv, joints, weights, index, detail }
+}
+
+/**
+ * Surface shading of the baked heroes: roughness from the alpha of the normal atlas, ambient occlusion of indirect
+ * light from the alpha of the colour atlas (opaque parts only), cloth sheen where the surface is rough. Files
+ * without these channels (the crowd) keep a uniform roughness.
+ */
+function surface(m: T.MeshStandardMaterial, baked: boolean, occlusion: boolean, pattern?: number[][]) {
+  if (!baked) return m
+  m.roughness = 1
+  const print = pattern && pattern.length === 2 ? camo() : null
+  // Textures only the shader patch reads, listed so a loader can upload them before the first frame.
+  if (print) m.userData.textures = [print]
+  m.onBeforeCompile = (s) => {
+    if (print) {
+      const [a, b] = pattern!
+      s.uniforms.camoMap = { value: print }
+      s.uniforms.camoR0 = { value: new T.Vector4(a[0], a[1], a[2], a[3]) }
+      s.uniforms.camoR1 = { value: new T.Vector4(b[0], b[1], b[2], b[3]) }
+      s.uniforms.camoS = { value: new T.Vector4(a[4], a[5], b[4], b[5]) }
+      // One extra texture read: the pattern tile, multiplied by the baked shading (grey 128 = 0.2158 linear).
+      s.fragmentShader = 'uniform sampler2D camoMap;\nuniform vec4 camoR0, camoR1, camoS;\n' + s.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          vec2 u = vMapUv;
+          float i0 = step( camoR0.x, u.x ) * step( u.x, camoR0.z ) * step( camoR0.y, u.y ) * step( u.y, camoR0.w );
+          float i1 = step( camoR1.x, u.x ) * step( u.x, camoR1.z ) * step( camoR1.y, u.y ) * step( u.y, camoR1.w );
+          vec3 cloth = texture2D( camoMap, u * mix( camoS.xy, camoS.zw, i1 ) ).rgb;
+          diffuseColor.rgb *= mix( vec3( 1.0 ), cloth * 4.634, max( i0, i1 ) );
+        }`,
+      )
+    }
+    s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * texture2D( normalMap, vNormalMapUv ).a;')
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <lights_physical_fragment>',
+      '#include <lights_physical_fragment>\n#ifdef USE_SHEEN\nmaterial.sheenColor *= smoothstep( 0.74, 0.88, roughnessFactor );\n#endif',
+    )
+    if (occlusion)
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <aomap_fragment>',
+        `float occ = texture2D( map, vMapUv ).a;
+        reflectedLight.indirectDiffuse *= occ;
+        reflectedLight.indirectSpecular *= occ * occ;
+        #ifdef USE_SHEEN
+        sheenSpecularIndirect *= occ;
+        #endif`,
+      )
+  }
+  m.customProgramCacheKey = () => 'tc-human-' + occlusion + (print ? '-print' : '')
+  return m
+}
+
+/** Pixel-pattern tile: side in pattern pixels (one pixel is about 4.5 mm of cloth, two texels). */
+export const CAMO = 256
+let camoTile: T.DataTexture | null = null
+let camoUsers = 0
+/** Four tones in sRGB: sand (about 40%), tan, olive, grey-green. */
+const tones = [
+  [172, 160, 126],
+  [138, 120, 87],
+  [86, 93, 59],
+  [109, 116, 95],
+]
+/**
+ * An invented field pattern, made here (seeded, deterministic, tileable): clusters of square pixels from single
+ * pixels to stepped blotches of a few dozen, over a coarser structure. Built once, shared by every material.
+ * Pure function of its arguments, so it runs in tests.
+ */
+export function camoPixels(n = CAMO, seed = 17) {
+  const hash = (x: number, y: number, z: number) => {
+    let h = Math.imul(x | 0, 0x8da6b343) ^ Math.imul(y | 0, 0xd8163841) ^ Math.imul((z + seed) | 0, 0xcb1ab31f)
+    h = Math.imul(h ^ (h >>> 13), 0x5bd1e995)
+    return ((h ^ (h >>> 15)) >>> 0) / 4294967296
+  }
+  /** Value noise that wraps every n pixels; cell divides n. */
+  const noise = (x: number, y: number, cell: number, z: number) => {
+    const L = n / cell
+    const fx = x / cell,
+      fy = y / cell
+    const ix = Math.floor(fx),
+      iy = Math.floor(fy)
+    const tx = fx - ix,
+      ty = fy - iy
+    const sx = tx * tx * (3 - 2 * tx),
+      sy = ty * ty * (3 - 2 * ty)
+    const at = (i: number, j: number) => hash(((i % L) + L) % L, ((j % L) + L) % L, z)
+    const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * sx
+    const bottom = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * sx
+    return top + (bottom - top) * sy
+  }
+  const N = n * n
+  const ground = new Float32Array(N),
+    mark = new Float32Array(N)
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const k = y * n + x
+      ground[k] = 0.24 * noise(x, y, 32, 1) + 0.3 * noise(x, y, 8, 2) + 0.3 * noise(x, y, 4, 3) + 0.16 * hash(x, y, 4)
+      mark[k] = 0.3 * noise(x, y, 16, 5) + 0.35 * noise(x, y, 8, 6) + 0.2 * noise(x, y, 4, 7) + 0.15 * hash(x, y, 8)
+    }
+  const cut = (f: Float32Array, q: number) => Float32Array.from(f).sort()[Math.floor(q * (f.length - 1))]
+  const sand = cut(ground, 0.4)
+  const rest = mark.filter((_, k) => ground[k] >= sand)
+  const tan = cut(rest, 0.42),
+    olive = cut(rest, 0.75)
+  // Two texels per pattern pixel; every fourth texel row and column a little darker: the ripstop grid (9 mm).
+  const m = 2 * n
+  const out = new Uint8Array(m * m * 4)
+  for (let y = 0; y < m; y++)
+    for (let x = 0; x < m; x++) {
+      const k = (y >> 1) * n + (x >> 1)
+      const t = ground[k] < sand ? 0 : mark[k] < tan ? 1 : mark[k] < olive ? 2 : 3
+      const g = x % 4 === 0 || y % 4 === 0 ? 0.97 : 1
+      const c = tones[t]
+      out.set([Math.round(c[0] * g), Math.round(c[1] * g), Math.round(c[2] * g), 255], (y * m + x) * 4)
+    }
+  return out
+}
+function camo() {
+  if (!camoTile) {
+    camoTile = new T.DataTexture(camoPixels(), 2 * CAMO, 2 * CAMO, T.RGBAFormat)
+    camoTile.colorSpace = T.SRGBColorSpace
+    camoTile.wrapS = camoTile.wrapT = T.RepeatWrapping
+    // Crisp pixels up close; mipmapped (no shimmer) when a pattern pixel is smaller than a screen pixel.
+    camoTile.magFilter = T.NearestFilter
+    camoTile.minFilter = T.LinearMipmapLinearFilter
+    camoTile.generateMipmaps = true
+    camoTile.anisotropy = 2
+    camoTile.needsUpdate = true
+  }
+  camoUsers++
+  return camoTile
+}
+function releaseCamo() {
+  if (camoTile && --camoUsers === 0) {
+    camoTile.dispose()
+    camoTile = null
+  }
+}
+
+/**
+ * Hair, brows and lashes: a plain alpha test, front faces only, no normal map. Alpha-to-coverage turned the soft
+ * strand edges into a dither of bright and dark specks at a pixel ratio of 1 (few samples, minified strands), and
+ * back faces of the hair shell showed through as speckles. Coverage shrinks in the smaller mips (strands average
+ * away), so it is scaled up with the mip level to keep the hair as full at a distance as near.
+ */
+function coverage(m: T.MeshStandardMaterial) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `vec2 texel = vMapUv * vec2( textureSize( map, 0 ) );
+      float mip = 0.5 * log2( max( dot( dFdx( texel ), dFdx( texel ) ), dot( dFdy( texel ), dFdy( texel ) ) ) );
+      diffuseColor.a *= 1.0 + 0.3 * clamp( mip, 0.0, 4.0 );
+      #include <alphatest_fragment>`,
+    )
+  }
+  m.customProgramCacheKey = () => 'tc-hair'
+  return m
+}
+
+/**
+ * Downloaded and decoded files per figure, kept for the page's life: a new run builds its figure from them instead of
+ * fetching and decoding the files again, so the swap is quick and runs do not pile up loads. Only read, never changed.
+ */
+const downloads = new Map<HumanName, Promise<[ArrayBuffer, HTMLImageElement, HTMLImageElement]>>()
+
+export function source(name: HumanName) {
+  let f = downloads.get(name)
+  if (!f) {
+    const loader = new T.ImageLoader()
+    f = Promise.all([fetch(url(name + '.bin')).then((r) => r.arrayBuffer()), loader.loadAsync(url(name + '.webp')), loader.loadAsync(url(name + '_n.webp'))])
+    f.catch(() => downloads.delete(name))
+    downloads.set(name, f)
+  }
+  return f
+}
+
+export async function loadHuman(name: HumanName, anisotropy = 4, tier: Tier = 'medium') {
+  const [buffer, colour, normals] = await source(name)
+  const map = new T.Texture(colour),
+    normalMap = new T.Texture(normals)
+  map.needsUpdate = normalMap.needsUpdate = true
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = anisotropy
+  const d = decode(buffer)
+  // Max tier: the richer index list when the file has one; medium: the first list.
+  const rich = tier === 'max' && d.detail && d.header.detail
+  const index = rich ? d.detail! : d.index
+  const opaque = rich ? d.header.detail!.opaque : d.header.opaque
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.BufferAttribute(d.position, 3))
+  g.setAttribute('normal', new T.BufferAttribute(d.normal, 3))
+  g.setAttribute('uv', new T.BufferAttribute(d.uv, 2, true))
+  g.setAttribute('skinIndex', new T.BufferAttribute(new Uint16Array(d.joints), 4))
+  g.setAttribute('skinWeight', new T.BufferAttribute(d.weights, 4, true))
+  g.setIndex(new T.BufferAttribute(index, 1))
+  g.addGroup(0, opaque, 0)
+  g.addGroup(opaque, index.length - opaque, 1)
+  const baked = !!d.header.detail
+  const skin = surface(
+    rich ? new T.MeshPhysicalMaterial({ map, normalMap, roughness: 0.82, metalness: 0, sheen: 0.28, sheenRoughness: 0.6, sheenColor: 0xffffff }) : new T.MeshStandardMaterial({ map, normalMap, roughness: 0.82, metalness: 0 }),
+    baked,
+    true,
+    d.header.pattern,
+  )
+  const hair = coverage(new T.MeshStandardMaterial({ map, roughness: 0.62, metalness: 0, alphaTest: 0.5, side: T.FrontSide }))
+  // Stock normal maps at full strength read as noise on a phone screen; the baked ones are made for it.
+  skin.normalScale.setScalar(baked ? 1 : 0.7)
+  // Hair cards seen edge-on catch the sky as a white rim; hair reflects less of it.
+  hair.envMapIntensity = 0.45
+  const { root, bones } = skeleton(d.header.bones)
+  const mesh = new T.SkinnedMesh(g, [skin, hair])
+  mesh.frustumCulled = false
+  mesh.castShadow = mesh.receiveShadow = true
+  root.add(mesh)
+  root.updateMatrixWorld(true)
+  mesh.bind(new T.Skeleton(bones))
+  const scale = heights[name] / d.header.height
+  root.scale.setScalar(scale)
+  const by = (n: string) => bones[d.header.bones.findIndex((b) => b.name === n)]
+  const rig: Rig = {
+    body: by('hips'),
+    torso: by('torso'),
+    head: by('head'),
+    arms: [0, 1].map((s) => ({ shoulder: by('arm' + s), elbow: by('fore' + s) })),
+    legs: [0, 1].map((s) => ({ hip: by('thigh' + s), knee: by('shin' + s), ankle: by('foot' + s) })),
+  }
+  const gait = new Gait(bones, name === 'mh-chaser' ? styles.chaser : styles.runner, scale)
+  gait.soles(d.position, d.joints, d.weights, d.header.bones.map((b) => b.name))
+  /** Lowest points of the body, as a bone, an offset from it and a radius: nothing of these may sink into the road. */
+  const probes: [T.Bone, T.Vector3, number][] = [
+    ...['hand0', 'hand1'].map((n): [T.Bone, T.Vector3, number] => [by(n), new T.Vector3(0, -0.08, 0), 0.03]),
+    ...['toe0', 'toe1'].map((n): [T.Bone, T.Vector3, number] => [by(n), new T.Vector3(0, 0, -0.05), 0.03]),
+    ...['foot0', 'foot1'].map((n): [T.Bone, T.Vector3, number] => [by(n), new T.Vector3(0, -0.03, 0.05), 0.04]),
+    ...['shin0', 'shin1', 'fore0', 'fore1'].map((n): [T.Bone, T.Vector3, number] => [by(n), new T.Vector3(), 0.06]),
+    [by('chest'), new T.Vector3(0, 0.1, 0), 0.15],
+    [by('hips'), new T.Vector3(), 0.14],
+    [by('head'), new T.Vector3(0, 0.1, 0), 0.11],
+  ]
+  const point = new T.Vector3()
+  /** Lift the hips so that no probe is under the ground of the character's own root. */
+  const ground = () => {
+    root.updateMatrixWorld(true)
+    let low = 0
+    for (const [bone, offset, radius] of probes) low = Math.min(low, root.worldToLocal(bone.localToWorld(point.copy(offset))).y - radius / scale)
+    rig.body.position.y -= low
+  }
+  return {
+    root,
+    rig,
+    triangles: index.length / 3,
+    /** World metres per run cycle at a speed: advance the phase by 2π · distance / stride to keep the feet planted. */
+    stride: (speed: number) => gait.stride(speed),
+    animate: (p: Pose, phase: number, t: number, speed = 11) => {
+      gait.relax()
+      if (p !== 'run' && p !== 'lean' && p !== 'stumble') {
+        pose(rig, p, phase, t)
+        return ground()
+      }
+      gait.run(phase, speed)
+      // A lane change and a stumble bend the trunk over legs that keep running.
+      if (p === 'lean') rig.torso.rotation.z -= 0.2 * t
+      if (p === 'stumble') {
+        rig.torso.rotation.x -= 0.5
+        rig.arms[0].shoulder.rotation.z = -0.9
+        rig.arms[1].shoulder.rotation.z = 0.9
+      }
+    },
+    /** World metres per walking cycle of a passer-by: advance the walk phase by 2π · distance / walkStride. */
+    walkStride: (speed: number, walk: Traits) => gait.walkStride(speed, walk),
+    /** A passer-by walking, then turning the head (`look`: yaw to the left and pitch down, radians). */
+    walk: (phase: number, speed: number, walk: Traits, look?: { yaw: number; pitch: number }) => {
+      gait.relax()
+      gait.walk(phase, speed, walk)
+      if (look) gait.look(look.yaw, look.pitch)
+    },
+    /** A passer-by standing about at a time in seconds. */
+    stand: (t: number, walk: Traits, look?: { yaw: number; pitch: number }) => {
+      gait.relax()
+      gait.stand(t, walk)
+      if (look) gait.look(look.yaw, look.pitch)
+    },
+    dispose() {
+      g.dispose()
+      skin.dispose()
+      hair.dispose()
+      if (d.header.pattern) releaseCamo()
+      map.dispose()
+      normalMap.dispose()
+    },
+  }
+}

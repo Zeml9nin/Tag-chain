@@ -1,13 +1,13 @@
 import type * as T from 'three'
 import type { Pose } from '../look'
 
-/** Pivots of a rigid-segment character. Positive x rotation swings a hanging limb forward (-Z). */
+/** Pivots (groups or bones) of a character. Positive x rotation swings a hanging limb forward (-Z). */
 export interface Rig {
-  body: T.Group
-  torso: T.Group
-  head: T.Group
-  arms: { shoulder: T.Group; elbow: T.Group }[]
-  legs: { hip: T.Group; knee: T.Group; ankle: T.Group }[]
+  body: T.Object3D
+  torso: T.Object3D
+  head: T.Object3D
+  arms: { shoulder: T.Object3D; elbow: T.Object3D }[]
+  legs: { hip: T.Object3D; knee: T.Object3D; ankle: T.Object3D }[]
 }
 /** Hip height of the photo characters when standing. */
 const hip = 0.94
@@ -144,4 +144,9 @@ export function action(
   if (a.knock) return { pose: 'stumble', t: a.knock / 19 }
   if (a.lean) return { pose: 'lean', t: a.lean / 16 }
   return { pose: 'run', t: 0 }
+}
+/** Turn of the runner who got away (rules 5, at the 30 minute cap): 0 to 1 over half a second, smoothed. */
+export function lookBack(seconds: number) {
+  const t = Math.max(0, Math.min(1, seconds / 0.5))
+  return t * t * (3 - 2 * t)
 }

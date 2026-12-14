@@ -10,6 +10,7 @@ export const strings = {
     runnerRole: 'Утікач',
     chaserRole: 'Квач',
     reduce: 'Менше руху камери',
+    music: 'Музика',
     help: '← → Змінюй смугу й оминай людей',
     touch: 'Свайп убік, щоб змінити смугу',
     danger: 'Небезпека',
@@ -17,7 +18,10 @@ export const strings = {
     win: 'Перемога!',
     loss: 'Поразка',
     tagged: 'Спіймано — бракує грошей',
-    escaped: 'Утікач протримався до фінішу',
+    escaped: 'Вітаю, нарешті відірвався',
+    away: 'Утікач утік',
+    good: 'Вдалий забіг!',
+    earned: 'Зароблено',
     retry: 'Ще раз',
     menu: 'Змінити роль',
     wallet: 'Гаманець',
@@ -26,6 +30,8 @@ export const strings = {
     taken: 'Отримано',
     grandma: 'Бабуся допомогла!',
     woman: 'Допомога з тротуару!',
+    grandmaBlocks: 'Бабуся заступила дорогу!',
+    womanBlocks: 'Перехожа заступила дорогу!',
     notice: 'Оберт камери вимкнено',
     m: 'м',
     s: 'с',
@@ -70,6 +76,7 @@ export const strings = {
     runnerRole: 'Runner',
     chaserRole: 'Chaser',
     reduce: 'Reduce camera motion',
+    music: 'Music',
     help: '← → Change lanes to dodge officers',
     touch: 'Swipe sideways to change lanes',
     danger: 'Danger',
@@ -77,7 +84,10 @@ export const strings = {
     win: 'You win!',
     loss: 'You lost',
     tagged: 'Caught — not enough cash',
-    escaped: 'The runner escaped',
+    escaped: 'Congrats, you finally shook them off',
+    away: 'The runner got away',
+    good: 'Nice run!',
+    earned: 'Earned',
     retry: 'Retry',
     menu: 'Change role',
     wallet: 'Wallet',
@@ -86,6 +96,8 @@ export const strings = {
     taken: 'Taken',
     grandma: 'Grandma helps!',
     woman: 'A helping hand!',
+    grandmaBlocks: 'Grandma blocks the way!',
+    womanBlocks: 'A passer-by blocks the way!',
     notice: 'Camera orbit is off',
     m: 'm',
     s: 's',
@@ -123,3 +135,24 @@ export const strings = {
 }
 /** Supported UI languages. */
 export type Lang = keyof typeof strings
+/**
+ * End screen heading and line. The runner who got away is congratulated; a chaser who took at least one bribe in
+ * a run the runner survived sees a successful run and the sum taken instead of a loss.
+ */
+export function outcome(lang: Lang, role: 'runner' | 'chaser', winner: 'runner' | 'chaser', taken: number) {
+  const s = strings[lang]
+  if (role === 'chaser' && winner === 'runner' && taken > 0)
+    return { title: s.good, line: `${s.earned} ${s.currency}${taken}` }
+  return {
+    title: role === winner ? s.win : s.loss,
+    line: winner === 'chaser' ? s.tagged : role === 'runner' ? s.escaped : s.away,
+  }
+}
+/** HUD money line. The runner sees his wallet and the bribe; the chaser only the bribe and what he has taken. */
+export function funds(lang: Lang, role: 'runner' | 'chaser', e: { wallet: number; price: number; taken: number }) {
+  const s = strings[lang]
+  const bribe = s.price + ' ' + s.currency + e.price
+  return role === 'runner'
+    ? s.wallet + ' ' + s.currency + e.wallet + s.sep + bribe
+    : bribe + s.sep + s.taken + ' ' + s.currency + e.taken
+}
