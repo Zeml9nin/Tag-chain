@@ -101,3 +101,14 @@ receivers and interior lights. Leave those four on their existing materials.
 At d630fec, Max retained growth reached 1027.1 KB against 1024 KB.
 After incorporating e2ba06a, all nine retained-growth readings passed.
 See [report](report.md) for measurements and outstanding phone checks.
+
+## Vehicles in play
+Keep Lite's existing boxes and its 15,000 triangles per section. Load the photo fleet after
+the first draw. Budget one instanced painted body and one contact pass per family (cars,
+van), plus the door and two Max glass passes. Aim for under 2,500 triangles per Medium
+vehicle and 7,500 per Max vehicle, under 20,000 / 60,000 extra for eight visible vehicles.
+All four car profiles share the sedan topology, wheel shader and material. Move the cabin
+vertices after sampling the original panel coordinates so seals follow the new roof.
+Use a separate van mark table and keep existing collision cues. Collision uses lane and
+tick, so the old body rectangles bound the new silhouettes. Extra models are deferred
+because the Medium package already exceeds 90 percent of its allowance.

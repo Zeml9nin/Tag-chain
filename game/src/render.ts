@@ -61,6 +61,8 @@ export function render(
   const cast = crowd(scene, route, !!photo, photo?.cash, photo?.cast, photo?.faces, tier)
   const batches = photo ? scene.children.slice(firstBatch) : undefined
   let tiles: ReturnType<typeof import('./visual/tiles').streetTiles> | undefined
+  let traffic: ReturnType<typeof import('./visual/fleet').fleet> | undefined
+  debug.stats.traffic = false
   let warming: Promise<void> | undefined
   let center = -1
   let previousZ = 0
@@ -81,6 +83,18 @@ export function render(
         if (m instanceof T.MeshStandardMaterial) cache.attach(m, 'actor')
     })
     await cache.warm(scene, camera)
+    if (disposed || tier === 'lite') return
+    const { fleet } = await import('./visual/fleet')
+    if (disposed) return
+    const live = fleet(tier,cache,renderer)
+    scene.add(live.auto.group, live.truck.group)
+    const view = camera.clone()
+    view.layers.enable(1)
+    await renderer.compileAsync(scene, view)
+    if (disposed) return
+    for (const batch of [live.auto,live.truck]) batch.group.traverse(node=>node.layers.set(0))
+    traffic = live
+    debug.stats.traffic = true
   }
   // Base light and fog of the tier; each frame scales them by the blended place (tunnel dark, park bright).
   const lights: [T.Light, number][] = []
@@ -188,7 +202,7 @@ export function render(
     camera.position.set(eye.x, height, eye.z)
     camera.lookAt(aim.x, ground(route, ahead) + 1.03, aim.z)
     // Bundles are the runner's: they leave the street when the runner passes them, never at the chaser.
-    cast(z, state.runner.lastZ, state.tick, eye)
+    cast(z, state.runner.lastZ, state.tick, eye, traffic)
     debug.stats.section = route.typeAt(Math.floor(z / length)).id
     built.update(z, player.next, state.tick / config.hz, camera)
     draw()
@@ -251,26 +265,6 @@ export function render(
       console.warn('Heroes unavailable, keeping the photo figures', error)
     }
   }
-  /**
-   * Free the GPU side of everything under a node, maps included. Shared maps (the photo figures' contact shadow) are
-   * kept by their modules and upload again when next drawn; a map left undisposed keeps this renderer alive, so the
-   * maps of the figures the heroes replaced are released once more when this render goes.
-   */
-  function release(root: T.Object3D, maps?: T.Texture[]) {
-    const resources = new Set<T.BufferGeometry | T.Material>()
-    root.traverse((node) => {
-      if (node instanceof T.InstancedMesh || node instanceof T.BatchedMesh) node.dispose()
-      if (node instanceof T.Mesh) {
-        resources.add(node.geometry)
-        for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
-          m.map?.dispose()
-          if (m.map) maps?.push(m.map)
-          resources.add(m)
-        }
-      }
-    })
-    resources.forEach((r) => r.dispose())
-  }
   function dispose() {
     if (disposed) return
     disposed = true
@@ -316,4 +310,25 @@ function handle(canvas: HTMLCanvasElement, scene: Live) {
       s?.dispose()
     },
   }
+}
+
+/**
+ * Free the GPU side of everything under a node, maps included. Shared maps (the photo figures' contact shadow) are
+ * kept by their modules and upload again when next drawn; a map left undisposed keeps this renderer alive, so the
+ * maps of the figures the heroes replaced are released once more when this render goes.
+ */
+export function release(root: T.Object3D, maps?: T.Texture[]) {
+  const resources = new Set<T.BufferGeometry | T.Material>()
+  root.traverse((node) => {
+    if (node instanceof T.InstancedMesh || node instanceof T.BatchedMesh) node.dispose()
+    if (node instanceof T.Mesh) {
+      resources.add(node.geometry)
+      for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
+        m.map?.dispose()
+        if (m.map) maps?.push(m.map)
+        resources.add(m)
+      }
+    }
+  })
+  resources.forEach((r) => r.dispose())
 }

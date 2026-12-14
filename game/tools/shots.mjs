@@ -25,7 +25,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const out = resolve(process.argv[2] ?? join(here, '../../docs/v3'))
 const tiers = (process.argv[3] ?? 'lite,medium,max').split(',')
 // street captures the live chase after the tile fade, with both heroes visible.
-const street = process.argv[4] === 'street'
+const vehicles = process.argv[4] === 'vehicles'
+const street = vehicles || process.argv[4] === 'street'
 const feel = process.argv[4] === 'feel'
 const polish = process.argv[4] === 'polish'
 const lookdev = process.argv[4] === 'lookdev'
@@ -257,22 +258,50 @@ async function routeFeel(tier, role) {
     console.log(name)
   }
   // Section types, the first van of each kind and the first crossing car without a van, from the run's route.
-  const plan = await page.evaluate(() => {
+  const plan = await page.evaluate((withVehicles) => {
     const r = window.tagChain.route
     const types = []
     const vans = {}
     let crossing
+    const parked = []
     for (let i = 0; i < 400; i++) {
       r.focus(i * 108)
       const s = r.at(i)
       types.push(s.type.id)
       if (s.van && !vans[s.type.id]) vans[s.type.id] = { ...s.van, officers: s.van.officers.map((o) => ({ z: o.z, enter: o.enter })) }
+      if (withVehicles && parked.length < 8 && s.type.id === 'courtyard') {
+        const cars = s.items.filter(a=>a.obstacle.id==='car')
+        for (const car of cars) parked.push(car.z)
+      }
       const car = s.items.find((a) => a.vehicle)
-      if (!crossing && s.type.id === 'crossing' && car) crossing = { z: car.z, traffic: car.traffic }
+      if (!crossing && s.type.id === 'crossing' && car) crossing = { z: car.z, traffic: car.traffic, dir: car.dir }
     }
     r.focus(0)
-    return { types, vans, crossing }
-  })
+    return { types, vans, crossing, parked }
+  }, vehicles)
+  if (vehicles) {
+    await page.waitForFunction(() => window.tagChain.stats.traffic && window.tagChain.stats.heroes)
+    const v = plan.vans.crossing
+    const cross = plan.crossing
+    if (!v || !cross || plan.parked.length < 6) throw Error('Missing vehicle witnesses')
+    const pavement = plan.types.indexOf('pavement') * 108
+    for (const [name,distance,tick,angle] of [
+      ...([0,2,3,5].map(i=>['parked-'+i,plan.parked[i]-3,20,0.53])),
+      ['crossing',cross.z-4,cross.traffic+75,0.18],
+      ['van',v.z-6,v.open+40,2*Math.PI-Math.atan2(v.side*6.6,6)],
+      ['shade',pavement+22,50,0.54],
+      ['sun',cross.z-4,cross.traffic+91,-0.29*(cross.dir??1)]
+    ]) {
+      await page.evaluate(async opts=>{
+        Object.assign(window.tagChain,opts)
+        for(let i=0;i<18;i++) await new Promise(requestAnimationFrame)
+      },{distance,tick,angle})
+      console.log(tier,name,await page.evaluate(()=>window.tagChain.stats.triangles))
+      await page.screenshot({path:join(out,tier+'-'+name+'.jpg'),quality:92})
+    }
+    await page.close()
+    return
+  }
   if (street) {
     await page.waitForFunction(() => window.tagChain.stats.heroes)
     const types = plan.types

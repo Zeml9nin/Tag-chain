@@ -22,6 +22,7 @@ export const debug = {
   stats: {
     bakeMs: 0,
     bakes: 0,
+    traffic: false,
     geometries: 0,
     section: '',
     tick: 0,

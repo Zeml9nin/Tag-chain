@@ -266,7 +266,8 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
     add(x + s * 0.2, 1.22, wz + 1.0, 1.32, 1.6, 0.02, 0x101216)
     add(x + s * (0.2 + 1.36 * door), 1.22, wz + 1.03 + 0.07 * door, 1.34, 1.62, 0.03, 0xd2d5d8)
   }
-  return (z: number, next: number, tick: number,eye:{x:number;z:number}) => {
+  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: ReturnType<typeof import("./visual/fleet").fleet>) => {
+    fleet?.begin()
     const path = frame(route, z)
     begin(path, eye, z, lift)
     const items=route.slots.flatMap(s=>s.items)
@@ -283,7 +284,12 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const cx = item.traffic !== undefined ? crossX(item, tick, w) : x
         const at = path(cx, item.z)
         if (Math.abs(cx) < 40 && Math.hypot(eye.x - at.x, eye.z - at.z) > 1.7)
-          car(cx, -item.z, item.traffic === undefined, item.obstacle.color, item.dir ?? 1)
+          if (fleet) {
+            const dir = item.dir ?? 1
+            const parked = item.traffic === undefined
+            fleet.car(at, lift(item.z), parked ? 0 : -dir*Math.PI/2, parked ? 0 : cx*dir,
+              route.seed, Math.round(item.z*100))
+          } else car(cx, -item.z, item.traffic === undefined, item.obstacle.color, item.dir ?? 1)
         continue
       }
       if (item.obstacle.kind === 'cash') {
@@ -351,11 +357,16 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
             const along = (((k * 36 + r * 18 + s.index * 17 + speed * time) % length) + length) % length
             const d = start + along
             if (d - z < -6 || d - z > 70) continue
-            car(x, -d, true, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf][(k + r) % 3], r ? -1 : 1, -0.15)
+            if (fleet) fleet.car(path(x,d),lift(d)-0.15,r ? Math.PI : 0,Math.abs(speed)*time,
+              route.seed, s.index*6+k*2+r)
+            else car(x, -d, true, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf][(k + r) % 3], r ? -1 : 1, -0.15)
           }
       const v = s.van
       if (!v || Math.abs(v.z - z) > 95) continue
-      van(v, tick)
+      if (fleet) {
+        const state = vanState(v,tick)
+        if (state) fleet.van(path(state.x,v.z),lift(v.z),v.side,state.door,state.x)
+      } else van(v, tick)
       // Background runners: they jog towards the van, flee when the doors open, one is caught at a post.
       if (tick < v.roll - 60) continue
       const caught = Math.floor(sample(route.seed, s.index, 400) * 3)
@@ -405,6 +416,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         lane = walk > 5 ? walk - 0.7 : walk
       person(content.obstacles.get(pixel ? 'hoodie-pixel' : 'hoodie'), side * lane, -pos, time * 10, 0, 0, 0, -side)
     }
+    fleet?.end()
     end()
   }
 }
