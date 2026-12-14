@@ -53,6 +53,7 @@ const smooth = (x: number) => {
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const frac = (x: number) => x - Math.floor(x)
 /** Strides (two steps) per second at a speed in m/s: cadence rises slowly, the stride grows. */
+export const runStride = (speed: number) => speed / cadence(speed)
 const cadence = (speed: number) => (2.6 + 0.19 * Math.min(13, Math.max(2, speed))) / 2
 
 /** Points of the walking foot's contact: heel down until s1, flat until s2, then the heel rises. */
@@ -126,21 +127,24 @@ export function traits(seed: number, fix: Partial<Traits> = {}): Traits {
     ...fix,
   }
 }
+const yaw = (seed: number, i: number) => (hash(seed, 100 + i) < 0.4 ? 0.04 * (hash(seed, 200 + i) - 0.5) : 1.5 * (hash(seed, 300 + i) - 0.5))
+const pitch = (seed: number, i: number) => 0.22 * (hash(seed, 400 + i) - 0.35)
+
 /**
  * Where a person looks, as a yaw (to the person's left is positive) and a pitch (down is positive): ahead or
  * aside on a slow timer of their own, or with `interest` from 0 to 1 towards a yaw `toward` (something passing).
  * A pure function of time and seed.
  */
-export function gaze(t: number, seed: number, toward = 0, interest = 0) {
+export function gaze(t: number, seed: number, toward = 0, interest = 0, out = { yaw: 0, pitch: 0 }) {
   const span = 2.4 + 2.8 * hash(seed, 50),
     k = Math.floor(t / span),
     into = t - k * span
-  const yaw = (i: number) => (hash(seed, 100 + i) < 0.4 ? 0.04 * (hash(seed, 200 + i) - 0.5) : 1.5 * (hash(seed, 300 + i) - 0.5))
-  const pitch = (i: number) => 0.22 * (hash(seed, 400 + i) - 0.35)
   const b = smooth(into / 0.7)
-  const look = mix(yaw(k - 1), yaw(k), b),
-    nod = mix(pitch(k - 1), pitch(k), b)
-  return { yaw: mix(look, toward, interest), pitch: mix(nod, 0.02, interest) }
+  const look = mix(yaw(seed, k - 1), yaw(seed, k), b),
+    nod = mix(pitch(seed, k - 1), pitch(seed, k), b)
+  out.yaw = mix(look, toward, interest)
+  out.pitch = mix(nod, 0.02, interest)
+  return out
 }
 
 export class Gait {
@@ -196,7 +200,7 @@ export class Gait {
 
   /** World metres covered in one cycle (two steps) at a speed in m/s. Phase is 2π · distance / stride. */
   stride(speed: number) {
-    return speed / cadence(speed)
+    return runStride(speed)
   }
 
   /**

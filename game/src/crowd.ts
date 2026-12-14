@@ -12,6 +12,8 @@ import { patchColors, pixelSquares } from './pixel'
 import { ground, placeAt } from './places'
 import { ambush, sample, type Van } from './routes'
 import { crossHalf, crossRoads, pavementRoad } from './scenery'
+type Pedestrians = ReturnType<typeof import('./visual/pedestrians').pedestrians>
+type Point = { x: number; z: number }
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
 
 /** Batches and the person builder shared by the run and the cast preview (tools/cast.html). */
@@ -34,10 +36,30 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
    * against the chaser (rules 5).
    */
   let camera:{x:number;z:number}|undefined, transform:ReturnType<typeof frame>|undefined, origin=0
-  function person(def: Obstacle, x: number, z: number, walk: number, lean: number, swing = 0, fall = 0, f = 1, reach = 0) {
+  let batch3d: Pedestrians | undefined, target: Point | undefined, floor: ((d:number)=>number) | undefined
+  let seconds = 0
+  function person(def: Obstacle, x: number, z: number, walk: number, lean: number, swing = 0, fall = 0, f = 1, reach = 0,
+    distance = NaN, turn = 0, seed = 0) {
     const location=transform?.(x,-z)
     if(camera&&location&&Math.hypot(location.x-camera.x,location.z-camera.z)<1.55)return
     const { id } = def
+    if (batch3d && location && Math.abs(-z-origin) <= (tier === 'max' ? 25 : 14)) {
+      const yaw = location.yaw + (f > 0 ? Math.PI : 0) + turn
+      const dx = (target?.x ?? location.x) - location.x
+      const dz = (target?.z ?? location.z) - location.z
+      const angle = Math.atan2(-dx, -dz) - yaw
+      const toward = Math.atan2(Math.sin(angle), Math.cos(angle))
+      const interest = target ? (1 - T.MathUtils.smoothstep(Math.hypot(dx,dz),6,13)) *
+        (1 - T.MathUtils.smoothstep(Math.abs(toward),1.4,2)) : 0
+      const kind = def.kind === 'officer' || def.kind === 'runner' ? def.kind :
+        id === 'scarf' || id === 'beret' ? 'grandmother' : 'woman'
+      if (batch3d.put(kind,location.x,floor?.(-z) ?? 0,location.z,yaw,distance,
+        Math.max(-1.3,Math.min(1.3,toward)),lean,swing,fall,reach,seconds,seed,interest)) {
+        if (lean) for (let s = -1; s <= 1; s += 2)
+          add(x + lean * 0.3, 2.15 + s * 0.069, z, 0.23, 0.065, 0.09, 0xffbf22, 'plain', -s * lean * 0.71)
+        return
+      }
+    }
     const look = looks[id]
     const police = def.kind === 'officer',
       jogger = def.kind === 'runner',
@@ -103,8 +125,8 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     }
     if (police) {
       arm(1)
-      if (pixel)
-        // The small blue-yellow sleeve patch, the only insignia.
+      if (pixel && !batch3d)
+        // Preserve the original Lite and first-frame figure.
         for (const [k, tint] of patchColors.entries()) add(body - 0.39, 1.36 - k * 0.07, z, 0.02, 0.07, 0.13, tint)
       add(body, 0.92, at(0.19), 0.54, 0.08, 0.04, 0x1c1c22)
       add(body + 0.14, 0.92, at(0.215), 0.09, 0.11, 0.02, 0xc9ccd2)
@@ -195,13 +217,20 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     person,
     add,
     money,
-    begin(path?:ReturnType<typeof frame>,eye?:{x:number;z:number},at=0,lift?:(d:number)=>number) {
+    begin(path?:ReturnType<typeof frame>,eye?:{x:number;z:number},at=0,lift?:(d:number)=>number,
+      near?:Pedestrians, runner?:Point, time=0) {
+      batch3d = photo && tier !== 'lite' ? near : undefined
+      target = runner
+      floor = lift
+      seconds = time
+      batch3d?.begin()
       camera=eye;transform=path;origin=at
       heads.mesh.count=0
       if(path)for(const b of [blocks,curves,money,heads])b.turn(path,lift)
       blocks.mesh.count = curves.mesh.count = money.mesh.count = 0
     },
     end() {
+      batch3d?.end()
       blocks.flush()
       curves.flush()
       money.flush()
@@ -266,10 +295,10 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
     add(x + s * 0.2, 1.22, wz + 1.0, 1.32, 1.6, 0.02, 0x101216)
     add(x + s * (0.2 + 1.36 * door), 1.22, wz + 1.03 + 0.07 * door, 1.34, 1.62, 0.03, 0xd2d5d8)
   }
-  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: ReturnType<typeof import("./visual/fleet").fleet>) => {
+  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: ReturnType<typeof import("./visual/fleet").fleet>, near?: Pedestrians, runner?: Point) => {
     fleet?.begin()
     const path = frame(route, z)
-    begin(path, eye, z, lift)
+    begin(path, eye, z, lift, near, runner, tick / c.hz)
     const items=route.slots.flatMap(s=>s.items)
     const time = tick / c.hz
     for (let j = 0; j < items.length; j++) {
@@ -306,25 +335,35 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const u = (tick - item.from.tick) / (item.enter - item.from.tick)
         const x0 = item.from.side * (ambush.side - 0.4),
           d0 = item.from.z - 1.6
-        person(item.obstacle, x0 + (lane * w - x0) * u, -(d0 + (item.z - d0) * u), time * 10, 0, 0, 0, -1)
+        person(item.obstacle, x0 + (lane * w - x0) * u, -(d0 + (item.z - d0) * u), time * 10, 0, 0, 0, -1,
+          u * Math.hypot(lane * w - x0, item.z - d0), Math.atan2(x0 - lane * w, item.z - d0), route.seed + item.z)
         continue
       }
+      // The centre comes from pose, including its nine-tick transition. Distance
+      // along the lateral step is independent of frame rate and seek order.
+      const turn = -Math.sign(slide) * Math.PI / 2
+      const step = slide ? (1 - Math.abs(slide)) * w : NaN
+      const seed = route.seed + Math.round(item.z * 100)
       if (item.against) {
         // Rules 5: a grandmother against the chaser waits on the kerb, warns like an officer, steps into the lane
         // and faces the chaser (who comes from behind the runner) with her arms out.
         const at = Math.max(-1.6, Math.min(1.6, lane + slide))
-        person(item.obstacle, at * w, -item.z, slide * 6, lean, 0, 0, 1, Math.abs(lane) > 1 ? 0.3 : 1)
+        person(item.obstacle, at * w, -item.z, slide * 6, lean, 0, 0, 1, Math.abs(lane) > 1 ? 0.3 : 1,
+          Math.abs(at) === 1.6 ? NaN : step, Math.abs(at) === 1.6 ? 0 : turn, seed)
         continue
       }
       const side = lane < 0 ? -1 : 1
       const fall = open ? clamp(age / 22) * clamp((c.stun * c.hz - age) / 25) : 0
-      person(item.obstacle, x + (side * 4.25 - x) * fall, -item.z, slide * 6, lean, 0, fall * side)
+      person(item.obstacle, x + (side * 4.25 - x) * fall, -item.z, slide * 6, lean, 0, fall * side, 1, 0, step, turn, seed)
       if (item.helper && age >= -80 && age < 180) {
         const inRoad = clamp((age + 80) / 72) * clamp((110 - age) / 85)
         const sx = (1 - inRoad) * side * 5.25 + inRoad * (x - 1)
         // Wind up, swing through the strike, hold the bag up for 0.75 s so it reads from afar, then lower it.
         const swing = age < 0 ? clamp(1 + age / 30) : clamp(1 - (age - 45) / 30)
-        person(item.helper, sx, -item.z + 0.32, inRoad > 0.95 ? 0 : time * 8, 0, swing)
+        const moving = inRoad > 0 && inRoad < 1
+        const heading = (age < 0 ? -side : side) * Math.PI / 2
+        person(item.helper, sx, -item.z + 0.32, inRoad > 0.95 ? 0 : time * 8, 0, swing, 0, 1, 0,
+          moving ? Math.abs(sx - (age < 0 ? side * 5.25 : x - 1)) : NaN, moving ? heading : 0, seed + 1)
         if (age >= 0 && age < 25)
           for (let k = 0; k < 8; k++) {
             const a = (k * Math.PI) / 4,
@@ -381,6 +420,9 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
           x = (k - 1) * w * 0.9,
           f = 1,
           phase = time * 9 + k
+        const approach = d, startX = x
+        let travel = 3 * (tick - (v.roll - 60)) / c.hz
+        let turn = 0
         if (tick >= flee) {
           const dt = (tick - flee) / c.hz
           f = -1
@@ -395,7 +437,15 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
           }
         }
         if (d - z < -6 || d - z > 75) continue
-        person(def, x, -d, phase, 0, 0, 0, f)
+        if (tick >= flee) {
+          const dx = x - startX, dz = d - approach
+          const seconds = (tick - flee) / c.hz
+          const straight = Math.max(0, seconds - 1.6) * 7.6
+          const split = k !== caught || post?.enter === undefined ? straight : 0
+          travel = phase === 0 ? NaN : 3 * (flee - (v.roll - 60)) / c.hz + Math.hypot(dx, dz - split) + split
+          if (!split && phase) turn = Math.atan2(-dx, dz)
+        }
+        person(def, x, -d, phase, 0, 0, 0, f, 0, travel, turn, route.seed + k)
       }
     }
     // Walkers on both sides: the right side walks away from the camera (backs visible), the left towards it.
@@ -407,14 +457,16 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const along = n * 46/count + side * time * 1.08 + side * 4
         const pos = along + 46 * Math.ceil((z - 6 - along) / 46)
         const def = content.obstacles.get(['scarf', 'beret', 'trench', 'puffer'][(n + side + 1) % 4])
-        person(def, side * placeAt(route, pos).walk[side < 0 ? 0 : 1], -pos, time * 6 + n, 0, 0, 0, -side)
+        person(def, side * placeAt(route, pos).walk[side < 0 ? 0 : 1], -pos, time * 6 + n, 0, 0, 0, -side,
+          0, time * 1.08 + n * 0.37, 0, route.seed + side * (n + 1))
       }
       const along = side * time * 3.3 + side * 11
       const pos = along + 60 * Math.ceil((z - 6 - along) / 60)
       const pixel = (Math.floor(pos / 60) + side) % 3 === 0
       const walk = placeAt(route, pos).walk[side < 0 ? 0 : 1],
         lane = walk > 5 ? walk - 0.7 : walk
-      person(content.obstacles.get(pixel ? 'hoodie-pixel' : 'hoodie'), side * lane, -pos, time * 10, 0, 0, 0, -side)
+      person(content.obstacles.get(pixel ? 'hoodie-pixel' : 'hoodie'), side * lane, -pos, time * 10, 0, 0, 0, -side,
+        0, time * 3.3, 0, route.seed + side * 17)
     }
     fleet?.end()
     end()

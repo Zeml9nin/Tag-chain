@@ -1,0 +1,206 @@
+import { expect, it, vi } from 'vitest'
+import * as T from 'three'
+import { content } from '../content'
+import { crowd, people } from '../crowd'
+import { segments, Route } from '../routes'
+import { pose } from '../world'
+import { streetFor } from './tiers'
+import { pedestrians } from './pedestrians'
+import { womanOutfit } from './human'
+
+function make(max: boolean) {
+  return pedestrians(new T.Scene(), max, { attach: vi.fn() })
+}
+type Body = ReturnType<typeof make>['bodies'][number]
+
+// Reconstruct instance zero from the same weighted bone matrices sent to the vertex stage.
+function vertices({ mesh, palette }: Body) {
+  expect(mesh.count).toBeGreaterThan(0)
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes
+  const root = new T.Matrix4()
+  mesh.getMatrixAt(0, root)
+  const matrices = Array.from({ length: 13 }, (_, j) => new T.Matrix4().fromArray(palette, 16 * j))
+  const p = new T.Vector3(), q = new T.Vector3()
+  return (i: number) => {
+    p.setScalar(0)
+    for (let j = 0; j < 4; j++) {
+      const w = skinWeight.getComponent(i, j)
+      if (w) p.addScaledVector(q.fromBufferAttribute(position, i).applyMatrix4(matrices[skinIndex.getComponent(i, j)]), w)
+    }
+    return p.applyMatrix4(root)
+  }
+}
+
+it('keeps the planted sole on the road as the instance advances', () => {
+  for (const max of [false, true]) {
+    const batch = make(max)
+    const body = batch.bodies[0]
+    const { position, skinIndex } = body.mesh.geometry.attributes
+    const sole = Array.from({ length: position.count }, (_, i) => i)
+      .filter(i => skinIndex.getX(i) === 9 && position.getY(i) < 0.005)
+    expect(sole.length).toBeGreaterThan(2)
+    const initial: T.Vector3[] = []
+    let drift = 0, height = 0
+    for (let i = 0; i <= 30; i++) {
+      const distance = (0.05 + i / 60) * 1.16 * womanOutfit.scale
+      batch.begin()
+      batch.put('walker', 0, 0, -distance, 0, distance, 0)
+      batch.end()
+      const vertex = vertices(body)
+      sole.forEach((v, j) => {
+        const p = vertex(v)
+        if (!i) initial.push(p.clone())
+        drift = Math.max(drift, p.distanceTo(initial[j]))
+        height = Math.max(height, Math.abs(p.y))
+      })
+    }
+    expect(drift).toBeLessThan(0.01)
+    expect(height).toBeLessThan(0.01)
+    batch.dispose()
+  }
+})
+
+it('batches repeated people without another draw for each copy', () => {
+  for (const max of [false, true]) {
+    const batch = make(max)
+    const draws = () => {
+      const live: T.Mesh[] = []
+      batch.group.traverse(n => {
+        if (n instanceof T.Mesh && (!(n instanceof T.InstancedMesh) || n.count > 0)) live.push(n)
+      })
+      return live
+    }
+    function render(count: number, kind: Parameters<typeof batch.put>[0], index: number) {
+      batch.begin()
+      for (let i = 0; i < count; i++) expect(batch.put(kind, i, 0, 0, 0, i, 0)).toBe(true)
+      batch.end()
+      expect(batch.bodies[index].mesh.count).toBe(count)
+      return draws()
+    }
+    const kinds = ['walker', 'officer', 'grandmother', 'runner'] as const
+    kinds.forEach((kind, index) => {
+      const first = render(1, kind, index)
+      expect(first.length).toBe(2)
+      expect(first.every(m => m instanceof T.InstancedMesh && !Array.isArray(m.material))).toBe(true)
+      const repeated = render(5, kind, index)
+      expect(repeated.length).toBe(first.length)
+      repeated.forEach((m, i) => expect(m).toBe(first[i]))
+      expect(render(0, kind, index)).toHaveLength(0)
+    })
+    batch.dispose()
+  }
+})
+
+it('fits blockers within the narrowest lane around the current visual centre', () => {
+  const width = Math.min(...segments.all().map(s => s.width))
+  for (const max of [false, true]) {
+    const batch = make(max)
+    for (const kind of ['officer', 'grandmother'] as const) {
+      const body = batch.bodies[kind === 'officer' ? 1 : 2]
+      let extent = 0
+      for (const side of [-1, 1]) {
+        const item = { lane: side, obstacle: content.obstacles.get(kind === 'officer' ? 'navy' : 'scarf'), z: 0, moves: [{ tick: 100, lane: 0 }] }
+        for (let tick = 99; tick <= 110; tick++) {
+          const { lane, slide, lean } = pose(item, tick)
+          // Collision selects the destination immediately. Presentation interpolates for nine ticks.
+          const x = (lane + slide) * width
+          batch.begin()
+          expect(batch.put(kind, x, 0, 0, slide ? side * Math.PI / 2 : Math.PI,
+            slide ? Math.abs(x - side * width) : NaN, 0, lean, 0, 0, kind === 'grandmother' ? 1 : 0)).toBe(true)
+          batch.end()
+          const vertex = vertices(body)
+          for (let i = 0; i < body.mesh.geometry.attributes.position.count; i++)
+            extent = Math.max(extent, Math.abs(vertex(i).x - x))
+        }
+      }
+      expect(extent).toBeGreaterThan(0.2)
+      expect(extent).toBeLessThanOrEqual(width / 2)
+    }
+    batch.dispose()
+  }
+})
+
+it('reproduces a seeded pose after unrelated animation', () => {
+  const batch = make(false)
+  const sample = (seed: number) => {
+    batch.begin()
+    batch.put('walker', 0, 0, 0, 0, 1.7, 0.5, 0, 0, 0, 0, 2, seed, 0.3)
+    batch.end()
+    return batch.bodies[0].palette.slice(0, 13 * 16)
+  }
+  const first = sample(3)
+  expect(sample(7)).not.toEqual(first)
+  expect(sample(3)).toEqual(first)
+  batch.dispose()
+})
+
+it('keeps Lite outside street loading and draws the original blocks and 70-triangle head', () => {
+  const map = new T.Texture()
+  expect(streetFor('lite', { asphalt: map, paving: map, facades: map } as Parameters<typeof streetFor>[1])).toBe(false)
+  const scene = new T.Scene()
+  const cast = people(scene, false, undefined, undefined, undefined, 'lite')
+  cast.begin()
+  cast.person(content.obstacles.get('navy'), 0, -5, 0, 0)
+  cast.end()
+  const live = scene.children.filter(m => m.visible) as T.InstancedMesh[]
+  expect(live.map(m => m.geometry.index!.count / 3)).toEqual([12, 70])
+  expect(live[1].count).toBe(1)
+  const route = new Route(3, 'city-5')
+  route.focus(0)
+  const draw = crowd(new T.Scene(), route, false, undefined, undefined, undefined, 'lite')
+  const batch = make(false)
+  const put = vi.spyOn(batch, 'put')
+  draw(0, 0, 12, { x: 0, z: 5 }, undefined, batch)
+  expect(put).not.toHaveBeenCalled()
+  batch.dispose()
+})
+
+it('releases the instanced meshes, geometry and materials when the run ends', () => {
+  const batch = make(true)
+  const releases = new Map<T.Material | T.BufferGeometry | T.InstancedMesh, ReturnType<typeof vi.fn>>()
+  batch.group.traverse(n => {
+    if (n instanceof T.InstancedMesh) {
+      for (const resource of [n, n.geometry, n.material as T.Material]) {
+        if (releases.has(resource)) continue
+        const released = vi.fn()
+        releases.set(resource, released)
+        resource.addEventListener('dispose', released)
+      }
+    }
+  })
+  expect(releases.size).toBeGreaterThan(0)
+  const resources = [...batch.bodies.map(b => b.skeleton), ...batch.textures]
+  const rigs = resources.map(r => vi.spyOn(r, 'dispose'))
+  batch.dispose()
+  expect(batch.group.parent).toBeNull()
+  for (const disposed of rigs) expect(disposed).toHaveBeenCalledOnce()
+  for (const released of releases.values()) expect(released).toHaveBeenCalledOnce()
+})
+
+it('switches from the original figures only after warmup and turns near heads toward the runner', () => {
+  for (const max of [false, true]) {
+    const scene = new T.Scene()
+    const cast = people(scene, true, undefined, undefined, undefined, max ? 'max' : 'medium')
+    const batch = make(max)
+    const officer = content.obstacles.get('navy')
+    const limit = max ? 25 : 14
+    const path = (x: number, d: number) => ({ x, z: -d, yaw: 0 })
+    cast.begin(path)
+    cast.person(officer, 0, -4, 0, 0)
+    cast.end()
+    expect(batch.bodies[1].mesh.count).toBe(0)
+    expect((scene.children[2] as T.InstancedMesh).count).toBe(1)
+    for (const x of [-2, 2]) {
+      cast.begin(path, undefined, 0, undefined, batch, { x, z: 0 })
+      cast.person(officer, 0, -4, 0, 0)
+      cast.person(officer, 0, -limit, 0, 0)
+      cast.person(officer, 0, -limit - 0.01, 0, 0)
+      cast.end()
+      expect(batch.bodies[1].mesh.count).toBe(2)
+      const facing = new T.Vector3(0, 0, -1).transformDirection(
+        new T.Matrix4().fromArray(batch.bodies[1].palette, 2 * 16).premultiply(new T.Matrix4().makeRotationY(Math.PI)))
+      expect(facing.x).toBeCloseTo(x / Math.hypot(x, 4), 2)
+    }
+    batch.dispose()
+  }
+})

@@ -61,6 +61,7 @@ export function render(
   const cast = crowd(scene, route, !!photo, photo?.cash, photo?.cast, photo?.faces, tier)
   const batches = photo ? scene.children.slice(firstBatch) : undefined
   let tiles: ReturnType<typeof import('./visual/tiles').streetTiles> | undefined
+  let pedestrians: ReturnType<typeof import('./visual/pedestrians').pedestrians> | undefined
   let traffic: ReturnType<typeof import('./visual/fleet').fleet> | undefined
   debug.stats.traffic = false
   let warming: Promise<void> | undefined
@@ -84,14 +85,23 @@ export function render(
     })
     await cache.warm(scene, camera)
     if (disposed || tier === 'lite') return
-    const { fleet } = await import('./visual/fleet')
+    const [{ fleet }, walkers] = await Promise.all([import('./visual/fleet'), import('./visual/pedestrians')])
     if (disposed) return
     const live = fleet(tier,cache,renderer)
     scene.add(live.auto.group, live.truck.group)
+    const near = walkers.pedestrians(scene, tier === 'max', cache, photo?.faces)
+    for (const texture of near.textures) renderer.initTexture(texture)
     const view = camera.clone()
     view.layers.enable(1)
-    await renderer.compileAsync(scene, view)
-    if (disposed) return
+    try {
+      await renderer.compileAsync(scene, view)
+    } catch (error) {
+      near.dispose()
+      throw error
+    }
+    if (disposed) return near.dispose()
+    near.group.traverse(node => node.layers.set(0))
+    pedestrians = near
     for (const batch of [live.auto,live.truck]) batch.group.traverse(node=>node.layers.set(0))
     traffic = live
     debug.stats.traffic = true
@@ -202,7 +212,7 @@ export function render(
     camera.position.set(eye.x, height, eye.z)
     camera.lookAt(aim.x, ground(route, ahead) + 1.03, aim.z)
     // Bundles are the runner's: they leave the street when the runner passes them, never at the chaser.
-    cast(z, state.runner.lastZ, state.tick, eye, traffic)
+    cast(z, state.runner.lastZ, state.tick, eye, traffic, pedestrians, models.runner.root.position)
     debug.stats.section = route.typeAt(Math.floor(z / length)).id
     built.update(z, player.next, state.tick / config.hz, camera)
     draw()
@@ -275,6 +285,7 @@ export function render(
   }
   function releaseScene() {
     heroParts.forEach((p) => p.dispose())
+    pedestrians?.dispose()
     tiles?.dispose()
     city.dispose()
     built.dispose()
