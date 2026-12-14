@@ -44,7 +44,9 @@ function step(r: Rig, distance: number, running: boolean, carry: boolean, stoop:
 /** Each instance selects a 13-matrix row. Keep the palette in a small texture
  * so the batch does not depend on large vertex uniform limits. */
 export function pedestrians(scene: T.Scene, max: boolean, tiles: Pick<ReturnType<typeof streetTiles>, 'attach'>, faces?: T.Texture) {
-  const capacity = max ? 12 : 7
+  // The shared 100,000 scene limit also applies to Max. Five replacements
+  // add at most 12,960 triangles above the previous 84,488 peak.
+  const capacity = max ? 5 : 7
   const group = new T.Group()
   scene.add(group)
   function batch(geometry: T.BufferGeometry, material: T.Material) {

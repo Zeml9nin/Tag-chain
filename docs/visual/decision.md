@@ -135,3 +135,7 @@ Keep the warning, bag and reach readable and leave the simulation authoritative.
 A move changes the logical lane immediately. The visible centre follows
 pose().slide for nine ticks, so the destination lane cannot contain the whole
 transition. Check widths about the moving centre and settled lane separately.
+
+Measured revision — twelve Max slots reached 102,524 on pavement. The shared
+100,000 scene limit is tighter than Max's section limit. Use five Max slots,
+at most 12,960 added triangles above 84,488 before subtracting replaced bodies.
