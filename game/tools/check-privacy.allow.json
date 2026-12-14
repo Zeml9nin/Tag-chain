@@ -2,7 +2,6 @@
   "_comment": "Privacy gate allow list. Emails are stored as sha256 of the lower-case address so this file never holds personal data. Compute: printf %s 'address' | sha256sum",
   "allowedEmailPatterns": [
     "@users\\.noreply\\.github\\.com$",
-    "^noreply@anthropic\\.com$",
     "^noreply@github\\.com$",
     "^git@github\\.com$",
     "@example\\.(com|org|net)$"
