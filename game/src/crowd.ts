@@ -43,7 +43,9 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     const location=transform?.(x,-z)
     if(camera&&location&&Math.hypot(location.x-camera.x,location.z-camera.z)<1.55)return
     const { id } = def
-    if (batch3d && location && Math.abs(-z-origin) <= (tier === 'max' ? 25 : 14)) {
+    // On pavement the opposite footway is 15.5 m across the traffic lanes.
+    // Keep slots for the close pavement and joggers regardless of draw order.
+    if (batch3d && location && Math.abs(x) <= 10 && Math.abs(-z-origin) <= (tier === 'max' ? 25 : 14)) {
       const yaw = location.yaw + (f > 0 ? Math.PI : 0) + turn
       const dx = (target?.x ?? location.x) - location.x
       const dz = (target?.z ?? location.z) - location.z

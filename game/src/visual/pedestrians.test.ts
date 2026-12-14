@@ -204,3 +204,24 @@ it('switches from the original figures only after warmup and turns near heads to
     batch.dispose()
   }
 })
+
+it('keeps a detailed walker on the camera side of the pavement in the captured run', () => {
+  const route = new Route(56, 'city-5')
+  route.focus(1104)
+  expect(route.typeAt(10).id).toBe('pavement')
+  for (const max of [false, true]) {
+    const scene = new T.Scene()
+    const draw = crowd(scene, route, true, undefined, undefined, undefined, max ? 'max' : 'medium')
+    const batch = make(max)
+    draw(1104, 0, 100, { x: 0, z: -1099 }, undefined, batch)
+    const matrix = new T.Matrix4()
+    const walker = batch.bodies[0].mesh
+    let close = false
+    for (let i = 0; i < walker.count; i++) {
+      walker.getMatrixAt(i, matrix)
+      if (Math.abs(matrix.elements[12] - 4.1) < 0.01 && Math.abs(matrix.elements[14] + 1109.8) < 0.01) close = true
+    }
+    expect(close).toBe(true)
+    batch.dispose()
+  }
+})
