@@ -14,47 +14,51 @@ type Profile = {
   profile: [number, number]
   paints: number[]
 }
-/** Painted dimensions in the game's compressed road scale. Profile extends roof and rear glass. */
+/**
+ * Painted dimensions: length and width in the game's compressed road scale (the simulation's footprint), height
+ * at street scale so a car stands as tall next to a person as the old box car did. Profile extends roof and rear
+ * glass. Paints: one dark scheme at most per type, the rest light or saturated so they read on a small screen.
+ */
 export const cars = new Registry<Profile>()
 cars.register({
   id: 'hatch',
   class: 'compact',
   length: 2.22,
   width: 1.32,
-  height: 1.26,
+  height: 1.44,
   wheelbase: 1.35,
   profile: [0.54, 0.26],
-  paints: [0xb6c932, 0xeeeae0, 0x41444a, 0xb44d38],
+  paints: [0xb6c932, 0xeeeae0, 0x2f6fb4, 0xc8452f],
 })
 cars.register({
   id: 'sedan',
   class: 'saloon',
   length: 2.52,
   width: 1.38,
-  height: 1.1,
+  height: 1.36,
   wheelbase: 1.54,
   profile: [0, 0],
-  paints: [0xaab5c2, 0xe7e2d9, 0x31343b, 0x8e3934],
+  paints: [0xaab5c2, 0xe7e2d9, 0x31343b, 0xa8322c],
 })
 cars.register({
   id: 'estate',
   class: 'wagon',
   length: 2.52,
   width: 1.4,
-  height: 1.18,
+  height: 1.42,
   wheelbase: 1.54,
   profile: [0.81, 0.29],
-  paints: [0x183f38, 0xece9df, 0x43464d, 0x973827],
+  paints: [0x3d8a6a, 0xece9df, 0xd9a632, 0xb0402c],
 })
 cars.register({
   id: 'suv',
   class: 'utility',
   length: 2.43,
   width: 1.42,
-  height: 1.45,
+  height: 1.62,
   wheelbase: 1.48,
   profile: [0.69, 0.25],
-  paints: [0x18202a, 0xeeeae4, 0x494a48, 0x9e422d],
+  paints: [0x1c232c, 0xeeeae4, 0x8c969c, 0x3467b0],
 })
 const types = cars.all()
 /** Stable choice independent of frame time and visibility. */
@@ -85,7 +89,20 @@ export function size(type: Profile, layers: T.BufferGeometry[]) {
   return new T.Vector3((type.width - 0.002) / width, type.height / 1.39,
     Math.min((type.length - 0.002) / length, type.wheelbase / 2.69))
 }
-/** Move only the roof above its belt line, keeping panel seams in undeformed coordinates. */
+/**
+ * Wheels keep their round look under the uneven body scale: stretched along the car about their axle by this
+ * much at most, the most the wheel arch leaves room for (tyre radius 0.32 against an arch of 0.45).
+ */
+export const wheelStretch = 1.35
+/** Stretch of a profile's wheels along the car: towards round, never past the arch. */
+export function stretch(scale: T.Vector3) {
+  return Math.min(wheelStretch, Math.max(1, scale.y / scale.z))
+}
+/**
+ * Move only the roof above its belt line, keeping panel seams in undeformed coordinates; round the wheels.
+ * Paint loses most of its metalness: the game has no reflection map for the street cars (the look-dev slice
+ * does), and metallic paint without one only darkens the body colour towards black.
+ */
 function finish(m: T.MeshStandardMaterial) {
   const prior = m.onBeforeCompile
   m.customProgramCacheKey = (() => {
@@ -95,17 +112,22 @@ function finish(m: T.MeshStandardMaterial) {
   m.onBeforeCompile = (s, r) => {
     prior.call(m, s, r)
     s.vertexShader =
-      'attribute vec3 carPaint;\nattribute vec3 drive;\n' +
+      'attribute vec3 carPaint;\nattribute vec4 drive;\n' +
       s.vertexShader.replace('* vmSpin;', '* drive.x;').replace(
         '#include <project_vertex>',
         `
         if(cell.x==1. || cell.x==8.) vColor.rgb *= carPaint;
+        if(cell.x>2.5 && cell.x<4.5) transformed.z=vmAxle+(transformed.z-vmAxle)*drive.w;
         if(cell.x==8.) {
           float rear=smoothstep(.45,1.05,position.z);
           transformed.z+=rear*mix(drive.z,drive.y,smoothstep(.94,1.36,position.y));
         }
         #include <project_vertex>`,
       )
+    s.fragmentShader = s.fragmentShader.replace(
+      'metalnessFactor *= 1.0 - vgGlass;',
+      'metalnessFactor *= 1.0 - vgGlass;\nmetalnessFactor *= 1.0 - 0.8 * vgPaint;',
+    )
   }
 }
 /** Fixed batches for a vehicle family. All car profiles share the same body draw. */
@@ -114,7 +136,7 @@ export function batch(shape: Vehicle, tier: Photo, truck: boolean, texture: T.Te
   const capacity = truck ? 1 : 16
   const look = shape.look!
   const paint = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
-  const drive = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
+  const drive = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
   const meshes: T.InstancedMesh[] = []
   const color = new T.Color()
   const material = vehicleMaterial(look, tier)
@@ -164,7 +186,8 @@ export function batch(shape: Vehicle, tier: Photo, truck: boolean, texture: T.Te
     part.updateMatrix()
     color.setHex(tint)
     paint.setXYZ(i, color.r, color.g, color.b)
-    drive.setXYZ(i, travel / (look.wheel.y * part.scale.z), truck ? 0 : type.profile[0], truck ? 0 : type.profile[1])
+    const round = truck ? 1 : stretch(part.scale)
+    drive.setXYZW(i, travel / (look.wheel.y * part.scale.z * round), truck ? 0 : type.profile[0], truck ? 0 : type.profile[1], round)
     for (let j = 0; j < meshes.length; j++) {
       const mesh = meshes[j]
       if (mesh === door) move.makeTranslation(vanDoor.out * Math.min(1, open * 4), 0, vanDoor.slide * open)
@@ -179,7 +202,11 @@ export function batch(shape: Vehicle, tier: Photo, truck: boolean, texture: T.Te
     paint.needsUpdate = drive.needsUpdate = true
     for (let i = 0; i < meshes.length; i++) meshes[i].instanceMatrix.needsUpdate = true
   }
-  return { group, begin, put, end }
+  /** Instances still free in this frame's batch. */
+  function room() {
+    return capacity - main.count
+  }
+  return { group, begin, put, end, room, capacity }
 }
 /** Build off camera. The scene owns the batches and releases them with the rest of the cast. */
 export function fleet(tier: Photo, tiles: ReturnType<typeof streetTiles>, renderer: T.WebGLRenderer) {
@@ -207,6 +234,10 @@ export function fleet(tier: Photo, tiles: ReturnType<typeof streetTiles>, render
     car(at: Point, y: number, yaw: number, travel: number, seed: number, key: number) {
       const type = carType(seed, key)
       auto.put(at, y, yaw, travel, type, scheme(seed, key, type))
+    },
+    /** Cars the batch can still take this frame (scenery fills it last, after the cars that block). */
+    room() {
+      return auto.room()
     },
     van(at: Point, y: number, side: number, open: number, x: number) {
       truck.put(at, y, (side * Math.PI) / 2, 40 - Math.abs(x), types[0], 0xffffff, -side, open)

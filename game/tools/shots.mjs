@@ -264,6 +264,7 @@ async function routeFeel(tier, role) {
     const vans = {}
     let crossing
     const parked = []
+    const cross = {}
     for (let i = 0; i < 400; i++) {
       r.focus(i * 108)
       const s = r.at(i)
@@ -275,9 +276,12 @@ async function routeFeel(tier, role) {
       }
       const car = s.items.find((a) => a.vehicle)
       if (!crossing && s.type.id === 'crossing' && car) crossing = { z: car.z, traffic: car.traffic, dir: car.dir }
+      // One crossing car per direction on a crossing without a van, for the two-frame heading pairs.
+      if (withVehicles && s.type.id === 'crossing' && !s.van)
+        for (const a of s.items) if (a.vehicle && a.traffic !== undefined) cross[a.dir ?? 1] ??= { z: a.z, traffic: a.traffic, dir: a.dir ?? 1 }
     }
     r.focus(0)
-    return { types, vans, crossing, parked }
+    return { types, vans, crossing, parked, cross }
   }, vehicles)
   if (vehicles) {
     await page.waitForFunction(() => window.tagChain.stats.traffic && window.tagChain.stats.heroes)
@@ -285,7 +289,15 @@ async function routeFeel(tier, role) {
     const cross = plan.crossing
     if (!v || !cross || plan.parked.length < 6) throw Error('Missing vehicle witnesses')
     const pavement = plan.types.indexOf('pavement') * 108
+    if (!plan.cross[1] || !plan.cross[-1]) throw Error('Missing a crossing car in each direction')
+    const streets = plan.types.map((t, i) => (t === 'street' && i > 0 ? i : -1)).filter((i) => i > 0)
     for (const [name,distance,tick,angle] of [
+      // Kerb-parked cars along two streets, from the run camera and turned towards the right kerb.
+      ['kerb', streets[0] * 108 + 20, 40, 0],
+      ['kerb-side', streets[1] * 108 + 10, 40, 0.5],
+      // Two frames six ticks apart per direction: the car moves towards its own bonnet and head lamps.
+      ...[1, -1].flatMap((dir) => [0, 6].map((dt, k) => ['cross-' + (dir > 0 ? 'right' : 'left') + '-' + 'ab'[k],
+        plan.cross[dir].z - 6, plan.cross[dir].traffic + 60 + dt, 0])),
       ...([0,2,3,5].map(i=>['parked-'+i,plan.parked[i]-3,20,0.53])),
       ['crossing',cross.z-4,cross.traffic+75,0.18],
       ['van',v.z-6,v.open+40,2*Math.PI-Math.atan2(v.side*6.6,6)],

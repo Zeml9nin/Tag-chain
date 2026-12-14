@@ -11,7 +11,7 @@ import {batch,atlasMaterial,bundleGeometry,looks,type Cell} from './skins/cast'
 import { patchColors, pixelSquares } from './pixel'
 import { ground, placeAt } from './places'
 import { ambush, sample, type Van } from './routes'
-import { crossHalf, crossRoads, pavementRoad } from './scenery'
+import { crossHalf, crossRoads, kerbCars, pavementRoad, type Kerb } from './scenery'
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
 
 /** Batches and the person builder shared by the run and the cast preview (tools/cast.html). */
@@ -230,6 +230,11 @@ export function vanState(v: Van, tick: number) {
   const ease = 1 - (1 - u) * (1 - u)
   return { x: v.side * (40 + (ambush.side - 40) * ease), door: clamp((tick - v.open) / 18) }
 }
+type Fleet = Pick<ReturnType<typeof import('./visual/fleet').fleet>, 'begin' | 'car' | 'van' | 'end' | 'room'>
+/** Kerb-parked fleet cars drawn at most at once, per photo tier (each costs 1,366 triangles on medium, 6,676 on max). */
+export const kerbLimit = { medium: 10, max: 6 }
+/** Kerb cars are drawn from 6 m behind the runner to this far ahead. */
+export const kerbAhead = 70
 /** One shared animated cast for both street looks, batched by material: three draw calls for everyone. */
 export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Texture, cast?: T.Texture,faces?:T.Texture,tier="medium") {
   const { person, add, money, begin, end } = people(scene, photo, map, cast,faces,tier)
@@ -266,7 +271,49 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
     add(x + s * 0.2, 1.22, wz + 1.0, 1.32, 1.6, 0.02, 0x101216)
     add(x + s * (0.2 + 1.36 * door), 1.22, wz + 1.03 + 0.07 * door, 1.34, 1.62, 0.03, 0xd2d5d8)
   }
-  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: ReturnType<typeof import("./visual/fleet").fleet>) => {
+  /**
+   * Kerb-parked cars of the photo tiers (lite bakes them as boxes in the scenery). Placed once per section and
+   * whenever the bend frame can change (every half section), never per frame; drawn nearest first, after the
+   * cars that block, up to a tier cap and the room left in the fleet batch.
+   */
+  const kerbCap = tier === 'max' ? kerbLimit.max : kerbLimit.medium
+  type Parked = Kerb & { at: { x: number; z: number; yaw: number }; y: number }
+  const kerb: { index: number; bucket: number; cars: Parked[] }[] = [0, 1, 2].map(() => ({ index: -99, bucket: -1, cars: [] }))
+  function parked(z: number, path: ReturnType<typeof frame>, eye: { x: number; z: number }, fleet?: Fleet) {
+    if (!photo) return
+    const bucket = Math.floor(Math.max(z, 0) / (length / 2))
+    let n = 0
+    for (let i = Math.max(0, Math.floor((z - 6) / length)); i <= Math.floor((z + kerbAhead) / length); i++) {
+      const s = route.at(i)
+      if (s.index !== i) continue
+      const slot = kerb[(i + 3) % 3]
+      if (slot.index !== i) {
+        slot.index = i
+        slot.bucket = -1
+        slot.cars = kerbCars(s).map((k) => ({ ...k, at: { x: 0, z: 0, yaw: 0 }, y: lift(k.d) }))
+      }
+      const cars = slot.cars
+      if (slot.bucket !== bucket) {
+        slot.bucket = bucket
+        for (let k = 0; k < cars.length; k++) {
+          const p = path(cars[k].x, cars[k].d)
+          cars[k].at.x = p.x
+          cars[k].at.z = p.z
+          cars[k].at.yaw = p.yaw
+        }
+      }
+      for (let k = 0; k < cars.length; k++) {
+        const c = cars[k]
+        if (c.d - z < -6 || c.d - z > kerbAhead) continue
+        if (n >= kerbCap || (fleet && fleet.room() <= 0)) return
+        if (Math.hypot(eye.x - c.at.x, eye.z - c.at.z) <= 1.7) continue
+        n++
+        if (fleet) fleet.car(c.at, c.y, c.yaw, 0, route.seed, c.key)
+        else car(c.x, -c.d, true, c.tint, c.yaw ? -1 : 1)
+      }
+    }
+  }
+  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: Fleet) => {
     fleet?.begin()
     const path = frame(route, z)
     begin(path, eye, z, lift)
@@ -416,6 +463,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         lane = walk > 5 ? walk - 0.7 : walk
       person(content.obstacles.get(pixel ? 'hoodie-pixel' : 'hoodie'), side * lane, -pos, time * 10, 0, 0, 0, -side)
     }
+    parked(z, path, eye, fleet)
     fleet?.end()
     end()
   }

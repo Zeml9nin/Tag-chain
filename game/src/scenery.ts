@@ -24,6 +24,42 @@ export function crossRoads(s: Section) {
   if (s.van) roads.push(s.van.z)
   return roads.sort((a, b) => a - b)
 }
+/** Kerb lane of the parked cars (street and turn), either side of the lanes. */
+export const kerbLane = 4.75
+/** Whether the kerb slot j metres into section `index` on side e holds a parked car (otherwise a road sign). */
+export function kerbParked(index: number, j: number, e: number) {
+  return (index * 7 + j / 6 + (e + 1)) % 5 < 3
+}
+/** Box colour of a lite parked car. */
+function kerbTint(index: number, j: number, e: number) {
+  return [0x8a2f2f, 0x2f4f7a, 0xbfbfbf, 0x2f2f33, 0x5a6a3a][(index + Math.floor(j / 18) + e + 2) % 5]
+}
+/** A parked car at the kerb: path x and distance, heading with the traffic of its side, seeded key and box tint. */
+export type Kerb = { x: number; d: number; yaw: number; key: number; tint: number }
+/**
+ * Cars parked along the kerb of a street or turn section, nearest first (by distance along the path). Right-hand
+ * traffic: on the right (x > 0) they face away from the camera (yaw 0, front towards -z), on the left towards it.
+ * Lite draws them as boxes baked into the scenery; medium and max as fleet cars (crowd). Keys are negative, so
+ * they never share a roll with the cars that block.
+ */
+export function kerbCars(s: Section): Kerb[] {
+  const cars: Kerb[] = []
+  if (s.index < 0 || (s.type.id !== 'street' && s.type.id !== 'turn')) return cars
+  const start = s.index * length
+  for (let j = 6; j < length - 6; j += 18)
+    for (const e of [-1, 1]) {
+      const d = start + j
+      if ((s.van && Math.abs(d - s.van.z) < 9) || !kerbParked(s.index, j, e)) continue
+      cars.push({
+        x: e * kerbLane,
+        d,
+        yaw: e > 0 ? 0 : Math.PI,
+        key: -1 - (s.index * 64 + (j / 6) * 2 + (e > 0 ? 1 : 0)),
+        tint: kerbTint(s.index, j, e),
+      })
+    }
+  return cars
+}
 /** Half-width of a cross road along the path. */
 export const crossHalf = 4
 /** Length of a zebra along the street, and the gap between it and the cross road. */
@@ -408,8 +444,10 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             for (let j = 6; j < length - 6; j += 18) {
               const d = start + j
               if (gap(d, 3) || (s.van && Math.abs(d - s.van.z) < 9)) continue
-              if (((s.index * 7 + j / 6 + (e + 1)) % 5) < 3) parked(e * 4.75, d, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf, 0x2f2f33, 0x5a6a3a][(s.index + Math.floor(j / 18) + e + 2) % 5])
-              else if (!lite || j % 36 === 6) {
+              // Lite bakes the parked cars as boxes; medium and max draw them as fleet cars (crowd, kerbCars).
+              if (kerbParked(s.index, j, e)) {
+                if (lite) parked(e * kerbLane, d, kerbTint(s.index, j, e))
+              } else if (!lite || j % 36 === 6) {
                 box(e * 6.0, 1.2, d, 0.08, 2.4, 0.08, 0x5a5e66)
                 box(e * 6.0, 2.5, d, 0.62, 0.62, 0.06, 0xd8262a)
                 box(e * 6.0, 2.5, d - 0.04, 0.46, 0.46, 0.04, 0xf4f4f4)
