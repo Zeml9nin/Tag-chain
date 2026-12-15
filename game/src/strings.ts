@@ -92,6 +92,13 @@ export const strings = {
       shaders: 'Підготовка графіки',
     } as Record<string, string>,
     photoFailed: 'фото недоступне',
+    time: 'Час',
+    bribesPaid: 'Хабарів сплачено',
+    bribesTaken: 'Хабарів отримано',
+    nearMisses: 'На волосину',
+    best: 'Рекорд',
+    newBest: 'Новий рекорд',
+    closeCall: 'Близько!',
   },
   en: {
     first: 'TAG',
@@ -185,6 +192,13 @@ export const strings = {
       shaders: 'Preparing graphics',
     } as Record<string, string>,
     photoFailed: 'photo unavailable',
+    time: 'Time',
+    bribesPaid: 'Bribes paid',
+    bribesTaken: 'Bribes taken',
+    nearMisses: 'Near misses',
+    best: 'Best',
+    newBest: 'New best',
+    closeCall: 'Close!',
   },
 }
 /** Supported UI languages. */

@@ -324,6 +324,7 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
           still,
           state.chaser.taken,
           state.price,
+          recording.durationTicks,
         ),
       )
     }

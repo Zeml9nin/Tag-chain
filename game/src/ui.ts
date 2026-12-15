@@ -9,11 +9,16 @@ import { musicOn, setMusic, toggleMusic } from './audio/control'
 import { canVibrate, haptics, hapticsOn, setHaptics } from './haptics'
 import { sfx } from './audio/sfx'
 import { Hints, hintsDue, markHints, resetHints } from './hints'
+import { clock, popScale, readBest, recordBest, Row, Streak } from './feedback'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 function button(selector: string, fn: () => void) {
   main.querySelector<HTMLButtonElement>(selector)!.onclick = fn
 }
+/** This run's bribes (paid or taken) and near misses of the local role, counted by the HUD for the result screen. */
+const run = { bribes: 0, near: 0 }
+/** Reduced motion: no kick and no floating; text still shows and fades. */
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 function help() {
   const s = strings[lang]
   return matchMedia('(pointer:coarse)').matches ? s.touch : s.help
@@ -113,9 +118,9 @@ export function hud(bus: Bus, role: Role) {
   if (tips.length) markHints(localStorage, role)
   main.innerHTML = `<aside><div><b>${role === 'runner' ? s.runnerRole : s.chaserRole}</b>
     <b id="time"></b><b id="score"></b></div>
-    <div id="funds"></div>
+    <div id="funds"><span></span></div>
     <div><span>${role === 'runner' ? s.danger : s.close}</span><meter min="0" max="1"></meter>
-    <span id="gap"></span></div></aside><div id="sign"></div><output></output><small>${tips.length ? '' : help()}</small><div id="edge"></div>
+    <span id="gap"></span></div></aside><div id="sign"></div><div id="near" aria-hidden="true"></div><output></output><small>${tips.length ? '' : help()}</small><div id="edge"></div>
     ${tips.length ? `<div id="hint" role="status" class="swipe">${tips[0]}</div>` : ''}
     <button id="sound" type="button">${speaker}</button>`
   haptics(bus, role)
@@ -156,7 +161,40 @@ export function hud(bus: Bus, role: Role) {
   const time = main.querySelector('#time')!,
     score = main.querySelector('#score')!,
     gap = main.querySelector('#gap')!
-  const funds = main.querySelector('#funds')!
+  const funds = main.querySelector<HTMLElement>('#funds')!
+  const fundsText = funds.firstElementChild!
+  const near = main.querySelector<HTMLElement>('#near')!
+  const canvas = document.querySelector('canvas')
+  const calm = still()
+  run.bribes = run.near = 0
+  // Feedback (docs/feedback): Web Animations on a few DOM nodes, no layout reads; each animation ends by itself.
+  const pops: HTMLElement[] = []
+  const row = new Row(),
+    streak = new Streak()
+  let wallet = -1,
+    hit = false
+  const pop = (amount: number) => {
+    const node = pops.pop() ?? document.createElement('b')
+    node.className = 'pop'
+    node.textContent = '+' + s.currency + amount
+    funds.append(node)
+    const k = popScale(row.next(performance.now()))
+    const from = `scale(${k})`
+    node
+      .animate(
+        calm
+          ? [{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }]
+          : [{ transform: `translateY(4px) ${from}`, opacity: 0.4 }, { transform: `translateY(-4px) ${from}`, opacity: 1, offset: 0.2 }, { transform: `translateY(-14px) ${from}`, opacity: 0 }],
+        { duration: 750, easing: 'ease-out' },
+      )
+      .finished.then(
+        () => {
+          node.remove()
+          if (pops.length < 3) pops.push(node)
+        },
+        () => node.remove(),
+      )
+  }
   const note = main.querySelector('output')!
   const panel = main.querySelector('aside')!
   // Red screen edge: flashes on a hit and, for the runner, grows as the unseen chaser closes in.
@@ -170,7 +208,25 @@ export function hud(bus: Bus, role: Role) {
     until = tick + 90
   }
   // The notice waits for the same tick's HUD update, which carries the doubled price of the next bribe.
-  bus.on('bribe', (amount) => (bribed = amount))
+  bus.on('bribe', (amount) => {
+    bribed = amount
+    run.bribes++
+    // The money leaving (runner) or arriving (chaser) flashes the wallet readout.
+    funds.animate([{ background: role === 'runner' ? '#ff4553' : '#22a84a' }, { background: '#ff455300' }], { duration: 600, easing: 'ease-out' })
+  })
+  // This role's near miss: a short label at the left, x2, x3 while they keep coming within 4 s.
+  bus.on('nearMiss', (who) => {
+    if (who !== role) return
+    run.near++
+    const n = streak.hit(tick)
+    near.textContent = s.closeCall + (n > 1 ? ' x' + n : '')
+    near.animate(
+      calm
+        ? [{ opacity: 1 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }]
+        : [{ transform: 'scale(1.35)', opacity: 0 }, { transform: 'scale(1)', opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }],
+      { duration: 1100, easing: 'ease-out', fill: 'forwards' },
+    )
+  })
   // The same event reads differently by role: help for the runner, an obstacle for the chaser.
   bus.on('help', (grandma) =>
     notify(role === 'runner' ? (grandma ? s.grandma : s.woman) : grandma ? s.grandmaBlocks : s.womanBlocks),
@@ -194,7 +250,17 @@ export function hud(bus: Bus, role: Role) {
     const near = role === 'runner' ? Math.max(0, Math.min(1, (c.lead * 0.8 - e.gap) / (c.lead * 0.6))) : 0
     edge.style.opacity = e.hit ? '' : (near * 0.85).toFixed(2)
     taken = e.taken
-    funds.textContent = money(lang, role, e)
+    fundsText.textContent = money(lang, role, e)
+    // Start of a hit: a short decaying kick of the 3D view (a CSS transform on the canvas, not the camera).
+    if (e.hit && !hit && canvas && !calm)
+      canvas.animate(
+        [{ transform: 'none' }, { transform: 'translate(-6px,4px)' }, { transform: 'translate(4px,-3px)' }, { transform: 'translate(-2px,1px)' }, { transform: 'none' }],
+        { duration: 160, easing: 'ease-out' },
+      )
+    hit = e.hit
+    // Cash taken: the runner's wallet grew without a bribe.
+    if (role === 'runner' && wallet >= 0 && e.wallet > wallet) pop(e.wallet - wallet)
+    wallet = e.wallet
     // Green only while a catch is covered: the runner's wallet holds the current bribe.
     funds.classList.toggle('short', role === 'runner' && e.wallet < e.price)
     meter.value = 1 - Math.min(1, e.gap / (c.lead * 1.5))
@@ -225,12 +291,22 @@ export function result(
   still = '',
   taken = 0,
   price = 0,
+  ticks = 0,
 ) {
   const s = strings[lang]
   const end = outcome(lang, role, winner, taken, price ? { wallet, price } : undefined)
+  // Personal best per role: only a saved run counts (a debug stage start or a failed save is not a record).
+  const best = saved ? recordBest(localStorage, role, metres) : { best: readBest(localStorage, role), beaten: false }
+  const mark = best.beaten
+    ? `<mark class="best">${s.newBest}!</mark>`
+    : best.best
+      ? `<span class="best">${s.best} ${best.best} ${s.m}</span>`
+      : ''
+  const cell = (value: string | number, label: string) => `<div><b>${value}</b>${label}</div>`
   main.innerHTML = `<article><strong>${s.chain} ${depth}</strong>
     <h2>${end.title}</h2><p>${end.line}</p>
-    <b class="metres">${Math.floor(metres)} ${s.m}</b><p>${role === 'runner' ? `${s.wallet} ${s.currency}${wallet}` : `${s.taken} ${s.currency}${taken}`}</p>
+    <b class="metres">${Math.floor(metres)} ${s.m}</b>${mark}<p>${role === 'runner' ? `${s.wallet} ${s.currency}${wallet}` : `${s.taken} ${s.currency}${taken}`}</p>
+    <div class="stats">${cell(clock(ticks, c.hz), s.time)}${cell(run.bribes, role === 'runner' ? s.bribesPaid : s.bribesTaken)}${cell(run.near, s.nearMisses)}</div>
     <div class="buttons"><button id="retry">${s.retry}</button>
     <button id="back">${s.menu}</button></div><p>${saved ? s.saved : s.error}</p></article>`
   const article = main.querySelector('article')!
