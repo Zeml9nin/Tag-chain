@@ -36,6 +36,9 @@ export const strings = {
     wallet: 'Гаманець',
     price: 'Хабар',
     paid: 'Хабар сплачено',
+    next: 'наступний',
+    need: 'хабар',
+    have: 'у гаманці',
     taken: 'Отримано',
     grandma: 'Бабуся допомогла!',
     woman: 'Допомога з тротуару!',
@@ -124,6 +127,9 @@ export const strings = {
     wallet: 'Wallet',
     price: 'Bribe',
     paid: 'Bribe paid',
+    next: 'next',
+    need: 'bribe',
+    have: 'in wallet',
     taken: 'Taken',
     grandma: 'Grandma helps!',
     woman: 'A helping hand!',
@@ -181,16 +187,33 @@ export const strings = {
 export type Lang = keyof typeof strings
 /**
  * End screen heading and line. The runner who got away is congratulated; a chaser who took at least one bribe in
- * a run the runner survived sees a successful run and the sum taken instead of a loss.
+ * a run the runner survived sees a successful run and the sum taken instead of a loss. A caught runner is told the
+ * bribe he could not cover next to his wallet: the price doubles after every payment, so a wallet above the first
+ * price is not always enough.
  */
-export function outcome(lang: Lang, role: 'runner' | 'chaser', winner: 'runner' | 'chaser', taken: number) {
+export function outcome(
+  lang: Lang,
+  role: 'runner' | 'chaser',
+  winner: 'runner' | 'chaser',
+  taken: number,
+  short?: { wallet: number; price: number },
+) {
   const s = strings[lang]
   if (role === 'chaser' && winner === 'runner' && taken > 0)
     return { title: s.good, line: `${s.earned} ${s.currency}${taken}` }
+  const tagged =
+    role === 'runner' && short
+      ? `${s.tagged}: ${s.need} ${s.currency}${short.price}, ${s.have} ${s.currency}${short.wallet}`
+      : s.tagged
   return {
     title: role === winner ? s.win : s.loss,
-    line: winner === 'chaser' ? s.tagged : role === 'runner' ? s.escaped : s.away,
+    line: winner === 'chaser' ? tagged : role === 'runner' ? s.escaped : s.away,
   }
+}
+/** Notice after a paid bribe: the sum paid and the price of the next one. */
+export function paid(lang: Lang, amount: number, next: number) {
+  const s = strings[lang]
+  return `${s.paid} ${s.currency}${amount}${s.sep}${s.next} ${s.currency}${next}`
 }
 /** HUD money line. The runner sees his wallet and the bribe; the chaser only the bribe and what he has taken. */
 export function funds(lang: Lang, role: 'runner' | 'chaser', e: { wallet: number; price: number; taken: number }) {

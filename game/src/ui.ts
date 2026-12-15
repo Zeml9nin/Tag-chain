@@ -1,4 +1,4 @@
-import { strings, outcome, funds as money, type Lang } from './strings'
+import { strings, outcome, paid, funds as money, type Lang } from './strings'
 import { content, home } from './content'
 import { config as c } from './config'
 import type { Bus, Role } from './types'
@@ -172,12 +172,14 @@ export function hud(bus: Bus, role: Role) {
   const edge = main.querySelector<HTMLElement>('#edge')!
   let until = 0,
     tick = 0,
-    taken = 0
+    taken = 0,
+    bribed = 0
   function notify(message: string) {
     note.textContent = message
     until = tick + 90
   }
-  bus.on('bribe', (amount) => notify(s.paid + s.sep + s.currency + amount))
+  // The notice waits for the same tick's HUD update, which carries the doubled price of the next bribe.
+  bus.on('bribe', (amount) => (bribed = amount))
   // The same event reads differently by role: help for the runner, an obstacle for the chaser.
   bus.on('help', (grandma) =>
     notify(role === 'runner' ? (grandma ? s.grandma : s.woman) : grandma ? s.grandmaBlocks : s.womanBlocks),
@@ -192,6 +194,8 @@ export function hud(bus: Bus, role: Role) {
       .join(':')
     score.textContent = Math.floor(e.metres) + s.m
     tick = e.tick
+    if (bribed) notify(paid(lang, bribed, e.price))
+    bribed = 0
     if (hint) showHint(hints.at(tick))
     if (tick > until) note.textContent = ''
     panel.classList.toggle('hit', e.hit)
@@ -200,6 +204,8 @@ export function hud(bus: Bus, role: Role) {
     edge.style.opacity = e.hit ? '' : (near * 0.85).toFixed(2)
     taken = e.taken
     funds.textContent = money(lang, role, e)
+    // Green only while a catch is covered: the runner's wallet holds the current bribe.
+    funds.classList.toggle('short', role === 'runner' && e.wallet < e.price)
     meter.value = 1 - Math.min(1, e.gap / (c.lead * 1.5))
     gap.textContent = e.gap.toFixed(1) + s.m
   })
@@ -227,9 +233,10 @@ export function result(
   back: () => void,
   still = '',
   taken = 0,
+  price = 0,
 ) {
   const s = strings[lang]
-  const end = outcome(lang, role, winner, taken)
+  const end = outcome(lang, role, winner, taken, price ? { wallet, price } : undefined)
   main.innerHTML = `<article><strong>${s.chain} ${depth}</strong>
     <h2>${end.title}</h2><p>${end.line}</p>
     <b class="metres">${Math.floor(metres)} ${s.m}</b><p>${role === 'runner' ? `${s.wallet} ${s.currency}${wallet}` : `${s.taken} ${s.currency}${taken}`}</p>

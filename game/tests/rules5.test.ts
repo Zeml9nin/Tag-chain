@@ -10,7 +10,7 @@ import { create, opponent, scriptedRecordings, validate } from '../src/recording
 import { encode } from '../src/wire'
 import { playback } from '../src/playback'
 import { lookBack } from '../src/skins/poses'
-import { strings, outcome, funds } from '../src/strings'
+import { strings, outcome, funds, paid } from '../src/strings'
 import type { Role } from '../src/types'
 
 /** Every non-cash item of sections 0..n of a route, with the section index. */
@@ -262,6 +262,31 @@ it('a chaser who took a bribe in a run the runner survived sees a successful run
   const next = step(s, route, { runner: [], chaser: [] }).state
   expect(next.result).toBeNull()
   expect(next.chaser.taken).toBe(1000)
+})
+
+it('a wallet above the first price does not cover the doubled one, and the end screen says which bribe was short', () => {
+  const route = new Route(3, 'city-5')
+  // First touch with $2,100: the $1,000 bribe is paid, the next one costs $2,000.
+  const s = initial(2100, 0)
+  s.chaser.z = s.runner.z - 0.5
+  const first = step(s, route, { runner: [], chaser: [] }).state
+  expect([first.result, first.runner.wallet, first.price]).toEqual([null, 1100, 2000])
+  // Second touch after the grace time with $1,100 in the wallet: not covered, the run ends.
+  first.tick = first.immuneUntil
+  first.chaser.z = first.runner.z - 0.5
+  first.chaser.lane = first.runner.lane
+  const second = step(first, route, { runner: [], chaser: [] }).state
+  expect([second.result, second.runner.wallet, second.price]).toEqual(['chaser', 1100, 2000])
+  expect(outcome('uk', 'runner', 'chaser', 1000, { wallet: second.runner.wallet, price: second.price }).line).toBe(
+    'Спіймано — бракує грошей: хабар $2000, у гаманці $1100',
+  )
+  expect(outcome('en', 'runner', 'chaser', 1000, { wallet: 1100, price: 2000 }).line).toBe(
+    'Caught — not enough cash: bribe $2000, in wallet $1100',
+  )
+  // The chaser's end screen keeps the short line; the paid notice names the next price.
+  expect(outcome('uk', 'chaser', 'chaser', 1000, { wallet: 1100, price: 2000 }).line).toBe(strings.uk.tagged)
+  expect(paid('uk', 1000, 2000)).toBe('Хабар сплачено $1000　•　наступний $2000')
+  expect(paid('en', 1000, 2000)).toBe('Bribe paid $1000　•　next $2000')
 })
 
 it('only the runner orbits: no trigger turns the chaser camera', () => {
