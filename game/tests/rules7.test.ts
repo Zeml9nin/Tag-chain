@@ -220,3 +220,34 @@ it('city-7 generation comes from the seed alone in any traversal order', () => {
     }
   }
 })
+
+it('city-7 touch: a runner set back to or behind the chaser is touched whatever the lanes (seed 95, tick 6388); city-6 keeps the lane rule', () => {
+  // The case found with the bots: the steering runner (6 % rows skipped) hits a row in his lane and the
+  // 3 m penalty puts him behind the autopilot chaser, who stands in the next lane.
+  const route = new Route(95, 'city-7')
+  let s = initial()
+  while (s.tick < 6387) {
+    const row = route.ahead(s.runner.z, s.runner.lastZ)
+    const runner = row && sample(95, Math.floor(row.z), 42) < 0.06 ? [] : steer(s.runner, 'runner', route, s.tick + 1)
+    s = step(s, route, { runner, chaser: autopilot(s, 'chaser', route) }).state
+  }
+  expect(s.result).toBeNull()
+  expect(s.runner.z).toBeGreaterThan(s.chaser.z)
+  const row = route.ahead(s.runner.z, s.runner.lastZ)
+  const runner = row && sample(95, Math.floor(row.z), 42) < 0.06 ? [] : steer(s.runner, 'runner', route, s.tick + 1)
+  const next = step(s, route, { runner, chaser: autopilot(s, 'chaser', route) })
+  expect(next.state.runner.hit).toBe(c.hitTicks)
+  expect(next.state.runner.lane).not.toBe(next.state.chaser.lane)
+  const touched = next.state.result === 'chaser' || next.state.price > s.price
+  expect(touched).toBe(true)
+  // The overtaking case without a setback: the chaser draws level in another lane (edge only), no wallet.
+  for (const [set, rule] of [['city-7', 'chaser'], ['city-6', null]] as const) {
+    const r = new Route(3, set)
+    const a = { ...initial(), tick: 600 }
+    a.runner = { ...a.runner, z: 30, lane: 1 }
+    a.chaser = { ...a.chaser, z: 30 - 1e-4, lane: -1 }
+    const after = step(a, r, { runner: [], chaser: [] }).state
+    expect(after.chaser.z).toBeGreaterThan(after.runner.z - (set === 'city-7' ? 0 : 1))
+    expect(after.result).toBe(rule)
+  }
+})

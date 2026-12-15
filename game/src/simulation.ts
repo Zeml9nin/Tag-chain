@@ -109,7 +109,10 @@ export function step(
   advance(chaser, 'chaser', inputs.chaser, items, emit, tick)
   let result: Role | null = null
   const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
-  if (tick >= immuneUntil && (caught(runner, chaser) || (crossed && runner.lane === chaser.lane))) {
+  // Rules 7: a runner at or behind the chaser is touched whatever the lanes, so a setback (or a chaser overtaking
+  // in another lane) can no longer leave a faster chaser ahead for the rest of the run.
+  const behind = items instanceof Route && items.rules >= 7 && runner.z <= chaser.z
+  if (tick >= immuneUntil && (caught(runner, chaser) || (crossed && runner.lane === chaser.lane) || behind)) {
     if (runner.wallet >= price) {
       runner.wallet -= price
       chaser.wallet += price

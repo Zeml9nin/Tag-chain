@@ -89,8 +89,8 @@ Measured numbers (`--curve city-7`, [curve-city-7.txt](curve-city-7.txt); bots, 
 
 | Target | Measured | Met |
 |---|---|---|
-| 1. Casual runner vs autopilot chaser, median 1.5 to 3 min | 1.97 min (p10 0.62, p90 7.93) | yes |
-| 2. Skilled runner vs autopilot chaser, median 8 to 15 min, clean share reaching 30 min at least 3 % | 14.82 min (p10 2.29, p90 24.77); 5.5 % reach 30 min, 5.0 % clean (1 run flawed) | yes (the median is near the top of the range) |
+| 1. Casual runner vs autopilot chaser, median 1.5 to 3 min | 1.96 min (p10 0.62, p90 7.92) | yes |
+| 2. Skilled runner vs autopilot chaser, median 8 to 15 min, clean share reaching 30 min at least 3 % | 14.81 min (p10 2.29, p90 24.77); 5.0 % reach 30 min, all clean (before the rules 7 touch fix: 14.82 min, 5.5 % raw, 5.0 % clean) | yes (the median is near the top of the range) |
 | 3. Load ratio 0.83 to 1.2 every minute from minute 3 | 0.88 to 1.09 (minute 2: 0.81, minute 1: 1.11); mean 0.98 | yes |
 | 4. Index non-decreasing by stage; no minute-2 dip | runner load by stage 13.7, 15.3, 20.4, 24.9, 26.7, 27.9, 30.6; edge never falls; minute 1 13.5 < minute 2 15.7 | yes |
 | 5. Something new every 5 min up to minute 20 | first appearances at minutes 0, 2.0, 5.1, 10.1 and 15.1 | yes |
@@ -139,13 +139,13 @@ Rejected: 0, flat and lopsided; A alone, it balances the load but cannot set the
 
 ## Found in step 2
 
-- Chaser ahead in another lane: this is in the game, not only in the tool.
-  - Example: city-6 seed 53, tick 5412, the steering runner against the src autopilot chaser. The runner hits a parked car in his own lane. The 3 m penalty (`game/src/simulation.ts`, `advance`: `a.z -= c.penalty`) puts him behind the chaser.
-  - The chaser is in the next lane: the autopilot keeps out of the runner's lane while the next row blocks it (`game/src/bot.ts`, `autopilot`, the `p.lane === target` check). The crossing catch needs the same lane (`simulation.ts`, `step`: `crossed && runner.lane === chaser.lane`).
-  - The chaser is faster and has no way to turn back, so the runner wins at 30 minutes. A person playing the chaser can meet the same case. Found with a scratch script on 200 seeds (4 cases, all at a parked or crossing car).
-  - Fix (not made): from a new rules number, a setback that takes the runner behind the chaser counts as a touch (bribe or catch), or the penalty never moves the runner behind the chaser.
-  - Versioning: it changes outcomes, so it goes behind a rules check. city-7 is not released yet, so it could still join rules 7 before release (its digest test would change with one report line); otherwise rules 8.
-  - The tool counts these runs and leaves them out of the clean share.
+- Chaser ahead in another lane: this was in the game, not only in the tool, and is **fixed in rules 7** (step 3).
+  - Example: city-6 seed 53, tick 5412, the steering runner against the src autopilot chaser. The runner hits a parked car in his own lane, and the 3 m penalty (`simulation.ts` `advance`) puts him behind the chaser.
+  - The chaser is in the next lane: the autopilot keeps out of a lane the next row blocks (`bot.ts` `autopilot`). The crossing catch needs the same lane, so the faster chaser stayed ahead and the runner won at 30 minutes.
+  - Fix: on rules >= 7, a runner at or behind the chaser is touched whatever the lanes (`game/src/simulation.ts` `step`, `behind`), with a normal touch's consequences (bribe if the wallet covers it, otherwise caught). This covers any setback.
+  - It also covers the mirror case, a chaser overtaking in another lane on the speed edge alone. That never happened with the autopilot chaser in 200 city-7 runs (8 passes, all after a setback; scratch count), but a person playing the chaser can stay out of the runner's lane.
+  - city-1 to city-6 keep the old lane rule (digests unchanged). Test: `tests/rules7.test.ts`, city-7 seed 95, tick 6388, plus a constructed overtaking state on city-7 and city-6.
+  - After the fix the tool reports no flawed runs, so the raw and clean shares are equal. Moved: skilled median 14.82 to 14.81 min; casual median 1.97 to 1.96 min and raw reach 30 from 1.0 % to 0 %; both casual raw reach 30 from 29.0 % to 29.5 %. Load is unchanged (that pass runs without catches).
 - Owner playtest hook: `?debug&stage=N` (N from 1 to 7 on city-7; `game/src/main.ts` `staged`, `game/src/debug.ts` `stage`).
   - The run starts at the stage's first section, at the runner's nominal tick there. Traffic, vans and the edge keep their absolute timing.
   - The opponent plays on the autopilot (a recording does not fit a later start). The run saves no recording and leaves the wallet as it was; the result screen shows "Recording unavailable".
