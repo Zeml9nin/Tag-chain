@@ -28,6 +28,13 @@ tileLights.register({ id: 'underpass-turn', mode: 'tunnel' })
 tileLights.register({ id: 'concourse', mode: 'tunnel', base: 0.2 })
 const lights = new Map(tileLights.all().map((t) => [t.id, t]))
 
+/**
+ * Tunnel light at and above which `tunnelLight` turns from warm lamp light to white daylight. Inside an
+ * underground hall, past the foot of its stairs, no lamp pool or lit patch reaches it: no sun indoors.
+ */
+export const daylight = 0.8
+/** Tree crown shade on the ground: value at its centre, share of the radius held dark, size per crown radius. */
+export const crownShade = { centre: 0.04, core: 0.78, rim: 0.12, across: 1.9, along: 2.3 }
 /** Each tile also covers this much of the section before it, so shade cast back over a border is kept. */
 export const margin = 16
 const half = 18
@@ -103,10 +110,9 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     vertex(layer, x3, d3, v3)
   }
   /** Soft round blob: value at the centre, held over the core, easing to the rim value at the edge. */
-  function blob(layer: Layer, x: number, d: number, rx: number, rd: number, centre: number, rim: number) {
+  function blob(layer: Layer, x: number, d: number, rx: number, rd: number, centre: number, rim: number, core = 0.7, hold = 0.15) {
     const n = 8,
-      core = 0.7,
-      mid = centre + (rim - centre) * 0.15
+      mid = centre + (rim - centre) * hold
     if (layer.count + n * 9 > layer.capacity) return
     for (let k = 0; k < n; k++) {
       const a = (k / n) * 2 * Math.PI,
@@ -187,10 +193,13 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     if (active < 0) return
     const slot = slots[active]
     const cx = x + y * sunX,
-      rx = r * 2.6
+      rx = r * crownShade.across
     // Only crowns whose shade can reach the path are drawn.
     if (Math.abs(cx) - rx > 6) return
-    blob(slot.layers[0], cx, d - slot.index * length + y * sunD, rx, r * 3.2, 0.12, 1)
+    // A dark core about the crown's size with a short soft edge, so the shade reads at a glance (it was a wide
+    // gradient from 0.12 that faded into the paving).
+    const c = crownShade
+    blob(slot.layers[0], cx, d - slot.index * length + y * sunD, rx, r * c.along, c.centre, 1, c.core, c.rim)
   }
   /** Warm lamp pool on the floor below a lamp (tunnel tiles); a brighter value turns it white (see tunnelLight). */
   function pool(x: number, d: number, r: number, value = lamp) {

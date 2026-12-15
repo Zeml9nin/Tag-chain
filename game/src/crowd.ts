@@ -5,9 +5,11 @@ import * as T from 'three'
 import { content } from './content'
 import { config as c } from './config'
 import { pose, cars, flow, type Item } from './world'
+import { liteCarGeometry, liteCarMaterial, liteSizes } from './visual/litecar'
 import type { Obstacle } from './registry'
 
-import {batch,atlasMaterial,bundleGeometry,faceOf,looks,type Cell} from './skins/cast'
+import {batch,atlasMaterial,bundleGeometry,faceOf,looks,type Cell,type SecondSheet} from './skins/cast'
+import { camoRect, trouserRect } from './visual/cloth'
 import { patchColors, pixelSquares } from './pixel'
 import { ground, placeAt } from './places'
 import { ambush, sample, type Van } from './routes'
@@ -15,22 +17,33 @@ import { crossHalf, crossRoads, kerbCars, pavementRoad, type Kerb } from './scen
 type Pedestrians = ReturnType<typeof import('./visual/pedestrians').pedestrians>
 type Point = { x: number; z: number }
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
+/** Pixel pattern squares per metre of a far figure's planar cloth mapping (about the near uniform's scale). */
+const camoDensity = 2.2
 /**
  * Test probe: when set, every person() call reports its seed and how it was drawn (near batch, far figure,
  * detailed block figure, or skipped next to the camera). Null in the game; no allocation.
  */
-export const crowdProbe: { on: ((seed: number, how: 'near' | 'far' | 'detail' | 'eye') => void) | null } = { on: null }
+export const crowdProbe: { on: ((seed: number, how: 'near' | 'far' | 'detail' | 'eye', x: number, d: number) => void) | null } = { on: null }
 
 /** Batches and the person builder shared by the run and the cast preview (tools/cast.html). */
 export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T.Texture,faces?:T.Texture,tier="medium") {
   const atlas = photo ? cast : undefined
-  const blocks = batch(scene, new T.BoxGeometry(), atlasMaterial(atlas, true), 1400)
-  const curves = photo ? batch(scene, new T.SphereGeometry(0.5, 6, 4), atlasMaterial(atlas, false), 420) : blocks
+  // Medium and Max: far officers wear the near officers' pixel pattern from the `cloth` sheet (no new texture).
+  const sheet: SecondSheet = { value: atlas ?? null }
+  const blocks = batch(scene, new T.BoxGeometry(), atlasMaterial(atlas, true, sheet), 1400)
+  const curves = photo ? batch(scene, new T.SphereGeometry(0.5, 6, 4), atlasMaterial(atlas, false, sheet), 420) : blocks
+  // Marks the instance just put (a full batch drops the put, and then nothing is marked).
+  const camoCell = (b: typeof blocks, rect: readonly number[]) => {
+    if (b.mesh.count < b.mesh.instanceMatrix.count)
+      b.mesh.geometry.getAttribute('cell').setXYZW(b.mesh.count - 1, rect[0], rect[1], -(rect[2] - rect[0]), camoDensity)
+  }
   const headMat=faces?faceMaterial(faces):new T.MeshLambertMaterial()
   // Lite heads are plain shaded spheres a few pixels tall on a phone: 7 x 6 segments (70 triangles, was 252)
   // keep the lite pavement peak under its triangle budget now that the opponent stays in view.
   const heads=batch(scene,photo?skull(14,10):skull(7,6),headMat,48)
   const money = batch(scene, bundleGeometry(), new T.MeshBasicMaterial({ map: map ?? null }), 8)
+  // Lite cars (and every tier's cars until the fleet has loaded): one shared low-poly body, one draw call.
+  const autos = batch(scene, liteCarGeometry(), liteCarMaterial(), 32)
   const add = blocks.put,
     round = curves.put
   const skin = 0xf0b996,
@@ -43,6 +56,7 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
   let camera:{x:number;z:number}|undefined, transform:ReturnType<typeof frame>|undefined, origin=0
   let batch3d: Pedestrians | undefined, target: Point | undefined, floor: ((d:number)=>number) | undefined
   let seconds = 0
+  let clothOn = false
   // Near batch slots go to the people closest to the camera: the previous frame's distances of every
   // candidate give the cut-off (frames are coherent), so a jogger next to the camera never loses his
   // slot to a walker further on. Preallocated, no per-frame allocation.
@@ -51,7 +65,7 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
   function person(def: Obstacle, x: number, z: number, walk: number, lean: number, swing = 0, fall = 0, f = 1, reach = 0,
     distance = NaN, turn = 0, seed = 0) {
     const location=transform?.(x,-z)
-    if(camera&&location&&Math.hypot(location.x-camera.x,location.z-camera.z)<1.55){crowdProbe.on?.(seed,'eye');return}
+    if(camera&&location&&Math.hypot(location.x-camera.x,location.z-camera.z)<1.55){crowdProbe.on?.(seed,'eye',x,-z);return}
     const { id } = def
     // On pavement the opposite footway is 15.5 m across the traffic lanes.
     // Keep slots for the close pavement and joggers regardless of draw order.
@@ -80,7 +94,7 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
         clamp((near - Math.abs(-z-origin)) / 3))) {
         if (lean) for (let s = -1; s <= 1; s += 2)
           add(x + lean * 0.3, 2.15 + s * 0.069, z, 0.23, 0.065, 0.09, 0xffbf22, 'plain', -s * lean * 0.71)
-        crowdProbe.on?.(seed, 'near')
+        crowdProbe.on?.(seed, 'near', x, -z)
         return
       }
     }
@@ -99,19 +113,26 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     // Medium and Max: an officer the full near batch refuses keeps the matched far figure (same uniform, height
     // and build) instead of the block figure, so a van officer never changes his look on the way to his post.
     const far = Math.abs(-z-origin)>near || (!!batch3d && police)
-    crowdProbe.on?.(seed, far ? 'far' : 'detail')
+    crowdProbe.on?.(seed, far ? 'far' : 'detail', x, -z)
     if(far){
       // Medium and Max: the height, build and skin of the near figure that takes over at the boundary
       // (grandmother 0.9, woman 0.95 of an officer's height).
       const k = photo ? (id === 'scarf' || id === 'beret' ? 0.9 : id === 'trench' || id === 'puffer' ? 0.95 : 1) : 1
-      round(body,1.14*k,z,.61*k*(photo?.8:1),.92*k,.44*k,coat,coatCell,angle)
+      // With the cloth sheet the uniform (and a pixel-pattern hoodie) takes the near figure's pattern, untinted
+      // like the near batch's cloth (shape.ts: a texture's tint defaults to white).
+      const camo = clothOn && (uniform || id === 'hoodie-pixel'), tint = camo ? 0xffffff : coat
+      round(body,1.14*k,z,.61*k*(photo?.8:1),.92*k,.44*k,tint,coatCell,angle)
+      if (camo) camoCell(curves, camoRect)
       round(head,1.69*k,z,.235*k,.31*k,.23*k,photo?0xdca482:skin)
       round(head,1.78*k,z,.255*k,.19*k,.27*k,look.hair)
-      if(uniform)add(head,1.86,z,.27,.09,.28,0x5f6b45,'ripstop')
-      for(const s of [-1,1])round(body+s*.26*k*(photo?.85:1),1.15*k,z,.15*k*(photo?.85:1),.78*k,.18*k,coat,coatCell,s*.11,s*.26*Math.sin(walk))
+      if(uniform)add(head,1.86,z,.27,.09,.28,camo ? 0xffffff : 0x5f6b45,'ripstop')
+      if (uniform && camo) camoCell(blocks, camoRect)
+      for(const s of [-1,1]){round(body+s*.26*k*(photo?.85:1),1.15*k,z,.15*k*(photo?.85:1),.78*k,.18*k,tint,coatCell,s*.11,s*.26*Math.sin(walk))
+        if (camo) camoCell(curves, camoRect)}
       if(lean)add(head+lean*.27,2.13,z,.25,.09,.11,0xffbf22)
-      for(const s of [-1,1])round(x+s*.115*k,.46*k,z,.21*k,k,.26*k,look.legs[0],look.legs[1],0,s*.22*Math.sin(walk))
-      if(pixel)for(const q of pixelSquares(4))add(body+q.x*.08*k,(1.14+q.y*.07)*k,at(.23*k),.12*k,.1*k,.02,q.color)
+      for(const s of [-1,1]){round(x+s*.115*k,.46*k,z,.21*k,k,.26*k,camo && uniform ? 0xffffff : look.legs[0],look.legs[1],0,s*.22*Math.sin(walk))
+        if (camo && uniform) camoCell(curves, trouserRect)}
+      if(pixel && !camo)for(const q of pixelSquares(4))add(body+q.x*.08*k,(1.14+q.y*.07)*k,at(.23*k),.12*k,.1*k,.02,q.color)
       return
     }
     // Legs and shoes.
@@ -256,6 +277,8 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     begin(path?:ReturnType<typeof frame>,eye?:{x:number;z:number},at=0,lift?:(d:number)=>number,
       near?:Pedestrians, runner?:Point, time=0) {
       batch3d = photo && tier !== 'lite' ? near : undefined
+      clothOn = !!(atlas && near?.cloth)
+      sheet.value = near?.cloth ?? atlas ?? null
       cutoff = Infinity
       if (batch3d && seenCount > batch3d.capacity) {
         for (let i = 1; i < seenCount; i++) {
@@ -273,8 +296,8 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
       batch3d?.begin()
       camera=eye;transform=path;origin=at
       heads.mesh.count=0
-      if(path)for(const b of [blocks,curves,money,heads])b.turn(path,lift)
-      blocks.mesh.count = curves.mesh.count = money.mesh.count = 0
+      if(path)for(const b of [blocks,curves,money,heads,autos])b.turn(path,lift)
+      blocks.mesh.count = curves.mesh.count = money.mesh.count = autos.mesh.count = 0
     },
     end() {
       batch3d?.end()
@@ -282,6 +305,11 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
       curves.flush()
       money.flush()
       heads.flush()
+      autos.flush()
+    },
+    /** A lite car: centre x, ground y and z (minus path distance), real size, paint and heading about +y. */
+    auto(x: number, y: number, z: number, size: { length: number; width: number; height: number }, tint: number, yaw: number) {
+      autos.put(x, y, z, size.width, size.height, size.length, tint, 'plain', 0, 0, yaw)
     },
   }
 }
@@ -343,33 +371,59 @@ export function vanState(v: Van, tick: number) {
   return { x: v.side * (40 + (ambush.side - 40) * ease), door: clamp((tick - v.open) / 18) }
 }
 type Fleet = Pick<ReturnType<typeof import('./visual/fleet').fleet>, 'begin' | 'car' | 'van' | 'end' | 'room'>
-/** Kerb-parked fleet cars drawn at most at once, per photo tier (each costs 1,366 triangles on medium, 6,676 on max). */
-export const kerbLimit = { medium: 10, max: 6 }
+/**
+ * Kerb-parked cars drawn at most at once, per tier (each costs 1,366 triangles on medium, 6,676 on max as fleet
+ * cars, 92 on lite as the shared lite body).
+ */
+export const kerbLimit = { medium: 10, max: 6, lite: 6 }
 /** A car whose centre is this close to the camera is not drawn (the camera would be inside a 4.35 m car). */
 const nearEye = 2.3
 /** Kerb cars are drawn from 6 m behind the runner to this far ahead. */
 export const kerbAhead = 70
 /** A van and its officers are drawn while the runner is within this many metres of the van (every tier). */
 export const vanReach = 95
+/**
+ * Background walkers and joggers step round a van's front (the end towards the path) while it rolls in and
+ * stands: body half-size across and along the path (5.2 by 2 m), the gap they keep and the metres over which
+ * they veer out and back. Drawing only: these people block nobody.
+ */
+export const vanClear = { x: 2.6, z: 1, gap: 0.45, ramp: 6 }
+/** Vans drawn this frame: final centre across the path, path distance, roll-in share. No allocation. */
+const vanAt = new Float64Array(9)
+let vanCount = 0
+/** Heading change of the last `aroundVan` (radians, the person() turn). */
+let veer = 0
+/** A walker's x across the path at path distance d, moved round the vans in `vanAt`; sets `veer`. */
+function aroundVan(x: number, d: number) {
+  veer = 0
+  for (let k = 0; k < vanCount; k++) {
+    const vx = vanAt[3 * k], vd = vanAt[3 * k + 1], share = vanAt[3 * k + 2]
+    const s = vx < 0 ? -1 : 1
+    const target = vx - s * (vanClear.x + vanClear.gap)
+    // Only a line that passes the van's body (or its gap) moves, and only towards the path.
+    if (s * x <= s * target || s * x >= s * vx + vanClear.x + vanClear.gap) continue
+    const near = vanClear.z + vanClear.gap, off = Math.abs(d - vd)
+    const t = Math.min(1, Math.max(0, (off - near) / vanClear.ramp))
+    const f = share * (1 - t * t * (3 - 2 * t))
+    if (f <= 0) continue
+    const slope = (target - x) * share * -6 * t * (1 - t) / vanClear.ramp * (d < vd ? -1 : 1)
+    x += (target - x) * f
+    veer = -Math.atan(slope)
+  }
+  return x
+}
 /** One shared animated cast for both street looks, batched by material: three draw calls for everyone. */
 export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Texture, cast?: T.Texture,faces?:T.Texture,tier="medium") {
-  const { person, add, money, begin, end } = people(scene, photo, map, cast,faces,tier)
+  const { person, add, money, begin, end, auto } = people(scene, photo, map, cast,faces,tier)
   const cream = 0xffecd4
   const lift = (d: number) => ground(route, d)
   const reach = tier === 'max' ? 67 : tier === 'medium' ? 39 : 31
-  /** A car at world z (minus path distance): across the path (cross traffic) or along it (parked, road). */
-  function car(x: number, wz: number, along: boolean, tint: number, dir = 1, dy = 0) {
-    const [w, l] = along ? [1.42, 2.52] : [2.52, 1.42]
-    add(x, 0.58 + dy, wz, w, 0.62, l, tint)
-    add(along ? x : x - 0.1 * dir, 1.12 + dy, along ? wz + 0.1 * dir : wz, along ? 1.32 : 1.48, 0.57, along ? 1.48 : 1.32, 0x213341)
-    add(along ? x : x - 0.1 * dir, 1.43 + dy, along ? wz + 0.1 * dir : wz, along ? 1.33 : 1.5, 0.1, along ? 1.5 : 1.33, tint)
-    for (const a of [-1, 1])
-      for (const b of [-1, 1])
-        if (along) add(x + a * 0.66, 0.31 + dy, wz + b * 0.85, 0.23, 0.63, 0.63, 0x151825)
-        else add(x + b * 0.85, 0.31 + dy, wz + a * 0.66, 0.63, 0.63, 0.23, 0x151825)
-    for (const a of [-1, 1])
-      if (along) add(x + a * 0.5, 0.66 + dy, wz - dir * 1.27, 0.24, 0.16, 0.03, 0xffef99)
-      else add(x + dir * 1.27, 0.66 + dy, wz + a * 0.5, 0.03, 0.16, 0.24, 0xffef99)
+  /**
+   * A lite car at world z (minus path distance): across the path (cross traffic) or along it (parked, road), front
+   * towards +x (across, dir 1) or along the path (dir 1). Cars that block keep the simulation's 2.52 by 1.42 m.
+   */
+  function car(x: number, wz: number, along: boolean, tint: number, dir = 1, dy = 0, size = liteSizes.blocker) {
+    auto(x, dy, wz, size, tint, along ? (dir < 0 ? Math.PI : 0) : (-dir * Math.PI) / 2)
   }
   /** Unmarked van: plain body, dark glass, a sliding door on the side facing the runner. */
   function van(v: Van, tick: number) {
@@ -404,7 +458,9 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
   type Parked = Kerb & { at: { x: number; z: number; yaw: number }; y: number }
   const kerb: { index: number; bucket: number; cars: Parked[] }[] = [0, 1, 2].map(() => ({ index: -99, bucket: -1, cars: [] }))
   function parked(z: number, path: ReturnType<typeof frame>, eye: { x: number; z: number }, fleet?: Fleet) {
-    if (!photo) return
+    // Lite draws its kerb cars itself (the shared lite body), a few nearest ahead; the fleet is for photo tiers.
+    if (!photo) fleet = undefined
+    const cap = photo ? Math.min(kerbCap, crossCap - crossDrawn) : kerbLimit.lite
     const bucket = Math.floor(Math.max(z, 0) / (length / 2))
     let n = 0
     for (let i = Math.max(0, Math.floor((z - 6) / length)); i <= Math.floor((z + kerbAhead) / length); i++) {
@@ -429,11 +485,11 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
       for (let k = 0; k < cars.length; k++) {
         const c = cars[k]
         if (c.d - z < -6 || c.d - z > kerbAhead) continue
-        if (n >= Math.min(kerbCap, crossCap - crossDrawn) || (fleet && fleet.room() <= 0)) return
+        if (n >= cap || (fleet && fleet.room() <= 0)) return
         if (Math.hypot(eye.x - c.at.x, eye.z - c.at.z) <= nearEye) continue
         n++
         if (fleet) fleet.car(c.at, c.y, c.yaw, 0, route.seed, c.key)
-        else car(c.x, -c.d, true, c.tint, c.yaw ? -1 : 1)
+        else car(c.x, -c.d, true, c.tint, c.yaw ? -1 : 1, 0, liteSizes.street)
       }
     }
   }
@@ -503,9 +559,18 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const u = (tick - item.from.tick) / (item.enter - item.from.tick)
         const x0 = item.from.side * (ambush.side - 0.4),
           d0 = item.from.z - 1.6
+        // Along the van's front to its corner towards the path, then straight to the post: never through the body.
+        const xc = item.from.side * (ambush.side - vanClear.x - vanClear.gap),
+          x1 = lane * w,
+          a = Math.abs(x0 - xc),
+          b = Math.hypot(x1 - xc, item.z - d0),
+          run = u * (a + b),
+          v = Math.max(0, (run - a) / b),
+          k = clamp((run - a + 0.8) / 1.6)
         // Arguments in person() order: walk, lean, swing, fall, f, reach (none), distance run, heading, seed.
-        person(item.obstacle, x0 + (lane * w - x0) * u, -(d0 + (item.z - d0) * u), time * 10, 0, 0, 0, -1, 0,
-          u * Math.hypot(lane * w - x0, item.z - d0), Math.atan2(x0 - lane * w, item.z - d0), route.seed + Math.round(item.z * 100))
+        person(item.obstacle, run < a ? x0 + ((xc - x0) * run) / a : xc + (x1 - xc) * v, -(d0 + (item.z - d0) * v),
+          time * 10, 0, 0, 0, -1, 0, run,
+          Math.atan2(-((xc - x0) / a) * (1 - k) - ((x1 - xc) / b) * k, ((item.z - d0) / b) * k), route.seed + Math.round(item.z * 100))
         continue
       }
       // The centre comes from pose, including its nine-tick transition. Distance
@@ -541,6 +606,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
           }
       }
     }
+    vanCount = 0
     for (const s of route.slots) {
       if (s.index < 0) continue
       const start = s.index * length
@@ -570,12 +636,17 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
             if (d - z < -6 || d - z > 70) continue
             if (fleet) fleet.car(path(x,d),lift(d)-0.15,r ? Math.PI : 0,Math.abs(speed)*time,
               route.seed, s.index*6+k*2+r)
-            else car(x, -d, true, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf][(k + r) % 3], r ? -1 : 1, -0.15)
+            else car(x, -d, true, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf][(k + r) % 3], r ? -1 : 1, -0.15, liteSizes.street)
           }
       const v = s.van
       if (!v || Math.abs(v.z - z) > vanReach) continue
+      const state = vanState(v, tick)
+      if (state && vanCount < 3) {
+        vanAt[3 * vanCount] = v.side * ambush.side
+        vanAt[3 * vanCount + 1] = v.z
+        vanAt[3 * vanCount++ + 2] = clamp((tick - v.roll) / (v.stop - v.roll))
+      }
       if (fleet) {
-        const state = vanState(v,tick)
         if (state) fleet.van(path(state.x,v.z),lift(v.z),v.side,state.door,state.x)
       } else van(v, tick)
       // Background runners: they jog towards the van, flee when the doors open, one is caught at a post.
@@ -629,16 +700,18 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const along = n * 46/count + side * time * 1.08 + side * 4
         const pos = along + 46 * Math.ceil((z - 6 - along) / 46)
         const def = content.obstacles.get(['scarf', 'beret', 'trench', 'puffer'][(n + side + 1) % 4])
-        person(def, side * placeAt(route, pos).walk[side < 0 ? 0 : 1], -pos, time * 6 + n, 0, 0, 0, -side,
-          0, time * 1.08 + n * 0.37, 0, route.seed + side * (n + 1))
+        const wx = aroundVan(side * placeAt(route, pos).walk[side < 0 ? 0 : 1], pos)
+        person(def, wx, -pos, time * 6 + n, 0, 0, 0, -side,
+          0, time * 1.08 + n * 0.37, veer, route.seed + side * (n + 1))
       }
       const along = side * time * 3.3 + side * 11
       const pos = along + 60 * Math.ceil((z - 6 - along) / 60)
       const pixel = (Math.floor(pos / 60) + side) % 3 === 0
       const walk = placeAt(route, pos).walk[side < 0 ? 0 : 1],
         lane = walk > 5 ? walk - 0.7 : walk
-      person(content.obstacles.get(pixel ? 'hoodie-pixel' : 'hoodie'), side * lane, -pos, time * 10, 0, 0, 0, -side,
-        0, time * 3.3, 0, route.seed + side * 17)
+      const jx = aroundVan(side * lane, pos)
+      person(content.obstacles.get(pixel ? 'hoodie-pixel' : 'hoodie'), jx, -pos, time * 10, 0, 0, 0, -side,
+        0, time * 3.3, veer, route.seed + side * 17)
     }
     parked(z, path, eye, fleet)
     fleet?.end()
