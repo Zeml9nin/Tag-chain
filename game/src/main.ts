@@ -18,6 +18,7 @@ import { probe as perf } from './probe'
 import type { Tier } from './look'
 import * as ui from './ui'
 import { cue, prepareMusic } from './audio/control'
+import { offline } from './offline'
 
 const store: RecordingStore = new LocalRecordingStore(localStorage)
 let busy = false
@@ -160,6 +161,8 @@ async function title(error = false) {
     view.dispose()
   }
   ui.menu(start, error, graphics())
+  // Offline cache for repeat visits (docs/visual/offline): registered once the menu is up, never before first paint.
+  offline()
   // While the menu shows: download the run-only route sheets, so the loading screen before a run is mostly GPU work.
   const street = loaded.get(home.theme)?.street
   if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) street.detail(n).catch(() => {})
