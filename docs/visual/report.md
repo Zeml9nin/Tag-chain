@@ -19,9 +19,10 @@ Sunlight alone uses a 1 MiB R8 bake. Dry ground retains albedo texture and cool 
 | Paving | 2 → 2 | 79 → 61 |
 | Facades | 1 → 1 | 50 → 50 |
 ## Verification
-Clean install, type check, Vitest 137/137, build and budgets passed with vehicle proportions and the street crowd merged. No budget or timeout changed.
+Clean install, type check, Vitest 141/141, build and budgets passed with vehicle proportions, the street crowd and the music follow-ups merged. No budget or timeout changed.
 Heroes in the real game (medium, max): `src/visual/hero.ts`, `tests/hero.test.ts` (2 tests added, none changed). Retained growth after warmup 719.6 / 942.7 / 980.2 KB of 1024 (Lite / Medium / Max, SwiftShader): close to the limit. Phone check of the game itself is not done.
 Music (`src/audio/`, 8 tests added in `tests/music.test.ts`): seven CC0 pieces, sources and licences in `game/ASSETS.md`; its duplicate-id check now uses the id `movin-on` because the placeholder id it used was removed. Retained growth with music 570.0 / 437.0 / 570.6 KB, medium package 2916.9 of 3072 KB (SwiftShader run). Sound quality is not verified: it needs the owner's ears on a phone.
+Music follow-ups (`feat/music-followups`, 4 tests added in `tests/music.test.ts`, none changed): a sound button on the run screen (same `tag-chain.music` setting as the menu switch) and two public-domain piano pieces for the chase, cut and looped with `Piece.loop` ([capture](../music/run-sound-button.jpg)). Retained growth 511.7 / 331.6 / 730.2 KB, medium package 2919.7 of 3072 KB (SwiftShader run).
 Changed the combined street shader test to check dry sunlight and actor vertex sampling. Retired the water channel assertion.
 Changed the preview governor test to check late windows and the clarity floor. The continuous governor test remains.
 Added the four-orientation wall winding and U direction test.

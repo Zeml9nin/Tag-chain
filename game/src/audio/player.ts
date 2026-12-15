@@ -1,5 +1,5 @@
 // Lazy music chunk: fetches a piece's MIDI file once, parses it and hands it to the synth.
-import { parse, type Song } from './midi'
+import { loop, parse, type Song } from './midi'
 import { Synth } from './synth'
 import type { Piece } from '../registry'
 
@@ -17,7 +17,7 @@ export class Player {
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(String(r.status)))))
         .then((data) => {
           const parsed = parse(new Uint8Array(data))
-          if (parsed.ok) return parsed.song
+          if (parsed.ok) return loop(parsed.song, piece.loop)
           console.warn('Music file unreadable', piece.id, parsed.error)
           return null
         })

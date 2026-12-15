@@ -42,6 +42,11 @@ export function setMusic(next: boolean) {
   if (on) unlock()
   apply()
 }
+/** Flip the setting (the sound button on the run screen) and return the new state. Same key as the menu switch. */
+export function toggleMusic() {
+  setMusic(!on)
+  return on
+}
 /** Ask for the music of a screen: chase during a run, calm on the menu and result screens. */
 export function cue(use: MusicUse) {
   if (use !== wanted || !piece) {
@@ -66,7 +71,7 @@ function apply() {
 }
 /** Create the one AudioContext inside a user gesture, then load the player chunk. */
 function unlock() {
-  if (!on || ctx) return
+  if (!on || ctx || typeof window === 'undefined') return
   const Context = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!Context) return
   try {
