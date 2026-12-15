@@ -35,17 +35,27 @@ export function writeSetting(storage: Pick<Storage, 'setItem'> | undefined, sett
     // Private mode or quota: keep the in-memory choice.
   }
 }
+/** Name of the device rule that demands lite, or '' when the device passes every check. */
+export type DeviceRule = 'no-webgl2' | 'software' | 'memory' | 'cores' | 'frames' | ''
+/**
+ * The first device rule that demands lite, from device hints and the median frame time (ms) of the lite title screen:
+ * no WebGL2, a software renderer, memory under 3 GB, 4 cores or fewer, frames slower than 24 ms. '' when none applies.
+ * `detect` and `defaultTier` derive from this, so the overlay's rule name and the tier cannot disagree.
+ */
+export function deviceRule(frameMs: number, h: Hints): DeviceRule {
+  if (h.webgl === false) return 'no-webgl2'
+  if (h.gpu && /swiftshader|llvmpipe|software|basic render/i.test(h.gpu)) return 'software'
+  if (h.memory !== undefined && h.memory < 3) return 'memory'
+  if (h.cores !== undefined && h.cores <= 4) return 'cores'
+  if (frameMs > 24) return 'frames'
+  return ''
+}
 /**
  * Pick a tier from device hints and the median frame time (ms) of the lite title screen.
  * Software renderers, small memory, few cores or slow frames get lite. Promotion requires additional live evidence.
  */
 export function detect(frameMs: number, h: Hints): Tier {
-  if (h.webgl === false) return 'lite'
-  if (h.gpu && /swiftshader|llvmpipe|software|basic render/i.test(h.gpu)) return 'lite'
-  if ((h.memory !== undefined && h.memory < 3) || (h.cores !== undefined && h.cores <= 4)) return 'lite'
-  if (frameMs > 24) return 'lite'
-
-  return 'medium'
+  return deviceRule(frameMs, h) ? 'lite' : 'medium'
 }
 /**
  * The tier `auto` starts on: max wherever `detect` accepts the device for the photo tiers (it rejects software
@@ -79,6 +89,20 @@ export interface Signals extends Hints {
   downlink?: number
   effectiveType?: string
 }
+/** Name of the rule that puts `auto` on lite before any frame is measured, or '' when nothing demands lite. */
+export type BaseReason = 'save-data' | '2g' | DeviceRule
+/**
+ * The rule behind the tier `auto` starts on: the player's data saver, a 2g connection type (`slow-2g`, `2g`), then the
+ * device rules of `deviceRule` at the 16 ms title frame. '' means max. `Quality` derives its base tier from this.
+ * The browser's `downlink` figure is not used here: it is a rounded estimate of recent traffic, not capacity (a
+ * capable phone on Wi-Fi read under 2 Mbit/s and was put on lite). A slow link costs a longer first load instead:
+ * the loading screen (progress, 20 s cap, start with what is ready) and the offline cache handle that.
+ */
+export function baseReason(hints: Signals): BaseReason {
+  if (hints.saveData) return 'save-data'
+  if (/2g/.test(hints.effectiveType ?? '')) return '2g'
+  return deviceRule(16, hints)
+}
 /** Quality decisions latch for a session, independent of simulation state. */
 export class Quality {
   frames: number[] = []
@@ -96,11 +120,7 @@ export class Quality {
     this.choose(setting)
   }
   private base(): Tier {
-    return this.hints.saveData ||
-      (this.hints.downlink !== undefined && this.hints.downlink < 2) ||
-      /2g/.test(this.hints.effectiveType ?? '')
-      ? 'lite'
-      : defaultTier(16, this.hints)
+    return baseReason(this.hints) ? 'lite' : 'max'
   }
   /** A deliberate manual selection can override a previous guard. */
   choose(setting: Setting) {

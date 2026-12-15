@@ -36,3 +36,7 @@ traffic then arrived 0.7 s into the run.
 Option 2. Rejected: 1, because it adds the sheets and music to the menu wait and still needs the run compile; 3, because the menu
 figures pop in. The screen waits at most 20 s; past that the menu or the run starts with what is ready and the rest finishes in the
 background (the old behaviour). The music file waits at most 4 s and is otherwise skipped.
+
+## Addendum: network hints for Auto
+
+Old rule: data saver, a `downlink` estimate under 2 Mbit/s or a `2g` connection type started Auto on lite. New rule: data saver and `2g`/`slow-2g` only (`baseReason` in `game/src/tier.ts`). Why: the owner's Pixel 6 Pro on Wi-Fi started on lite although it holds Max at p50 16.8 ms; the browser's downlink is a rounded estimate of recent traffic, not capacity. A slow link is what this screen is for (progress, 20 s cap, start with what is ready) together with the offline cache, so it costs a longer first load, not lite graphics for the whole visit.
