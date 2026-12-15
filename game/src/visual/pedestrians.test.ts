@@ -233,3 +233,114 @@ it('a background jogger does not wear the hero runner outfit', () => {
   expect(joggerOutfit.coat.color).not.toBe(hero.coat.color)
   expect(joggerOutfit.legs.color).not.toBe(hero.legs.color)
 })
+
+it('stands on both flat feet with relaxed arms close to the coat', () => {
+  for (const max of [false, true]) {
+    const batch = make(max)
+    for (const [kind, index] of [['officer', 1], ['walker', 0], ['grandmother', 2]] as const) {
+      batch.begin()
+      batch.put(kind, 0, 0, 0, 0, NaN, 0)
+      batch.end()
+      const body = batch.bodies[index]
+      const vertex = vertices(body)
+      const { position, skinIndex } = body.mesh.geometry.attributes
+      const scale = [0.95, 1, 0.9][index]
+      let sole = 0, low = Infinity, hand = 0
+      for (let i = 0; i < position.count; i++) {
+        const bone = skinIndex.getX(i)
+        const p = vertex(i)
+        if ((bone === 9 || bone === 12) && position.getY(i) < 0.005) sole = Math.max(sole, Math.abs(p.y))
+        low = Math.min(low, p.y)
+        // Left hand: the right one may carry a bag.
+        if (bone === 4 && position.getY(i) < 0.95) hand = Math.max(hand, Math.abs(p.x))
+      }
+      expect(sole).toBeLessThan(0.01)
+      expect(low).toBeGreaterThan(-0.01)
+      expect(hand / scale).toBeLessThan(0.31)
+    }
+    batch.dispose()
+  }
+})
+
+it('puts one soft contact patch under each near person', () => {
+  const batch = make(true)
+  batch.begin()
+  batch.put('officer', 1, 0.2, -3, 0, NaN, 0)
+  batch.put('walker', -1, 0, -4, 0, 2, 0)
+  batch.end()
+  expect(batch.patches.count).toBe(2)
+  const m = new T.Matrix4()
+  batch.patches.getMatrixAt(0, m)
+  expect(m.elements[13]).toBeCloseTo(0.214, 3)
+  expect(batch.patches.material.transparent).toBe(true)
+  expect(batch.patches.material.depthWrite).toBe(false)
+  batch.dispose()
+})
+
+it('dresses a near walker in the colours and fabric of her far figure', () => {
+  const map = new T.Texture()
+  const batch = pedestrians(new T.Scene(), false, { attach: vi.fn() }, { cast: map, cloth: map, faces: map })
+  batch.begin()
+  batch.put('walker', 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 'puffer')
+  batch.put('runner', 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 'hoodie-pixel')
+  batch.end()
+  const red = new T.Color(0xd23a4a)
+  const coat = batch.bodies[0].mesh.geometry.getAttribute('coat')
+  expect([coat.getX(0), coat.getY(0), coat.getZ(0)]).toEqual([red.r, red.g, red.b].map(v => Math.fround(v)))
+  expect(coat.getW(0)).toBe(6)
+  // Pixel-pattern hoodie: the jogger samples the cloth sheet's pattern.
+  expect(batch.bodies[3].mesh.geometry.getAttribute('coat').getW(0)).toBe(16)
+  // The officer's uniform is the cloth sheet's pixel pattern, and he carries no sleeve patch.
+  const surf = batch.bodies[1].mesh.geometry.getAttribute('surf')
+  let cloth = 0
+  for (let i = 0; i < surf.count; i++) if (surf.getW(i) === 2) cloth++
+  expect(cloth / surf.count).toBeGreaterThan(0.4)
+  batch.dispose()
+})
+
+it('wears the pixel-pattern uniform on every officer on the photo tiers and keeps Lite as it was', () => {
+  const colours = (photo: boolean) => {
+    const scene = new T.Scene()
+    const cast = people(scene, photo, undefined, undefined, undefined, photo ? 'medium' : 'lite')
+    cast.begin((x: number, d: number) => ({ x, z: -d, yaw: 0 }))
+    cast.person(content.obstacles.get('leather'), 0, -40, 0, 0)
+    cast.end()
+    const blocks = scene.children[0] as T.InstancedMesh
+    const out = new Set<number>()
+    const c = new T.Color()
+    for (let i = 0; i < blocks.count; i++) {
+      blocks.getColorAt(i, c)
+      out.add(c.getHex())
+    }
+    return out
+  }
+  const photo = colours(true)
+  expect([...photo].some(c => [0x414832, 0xa6a16c, 0x59613d, 0xc0b984].includes(c))).toBe(true)
+  for (const patch of [0x1374ea, 0xffd632]) expect(photo.has(patch)).toBe(false)
+  const lite = colours(false)
+  expect([...lite].some(c => [0x414832, 0xa6a16c, 0x59613d, 0xc0b984].includes(c))).toBe(false)
+})
+
+it('gives the near slots to the people nearest the camera', () => {
+  const scene = new T.Scene()
+  const cast = people(scene, true, undefined, undefined, undefined, 'medium')
+  const batch = make(false)
+  const officer = content.obstacles.get('navy')
+  const path = (x: number, d: number) => ({ x, z: -d, yaw: 0 })
+  const frame = () => {
+    cast.begin(path, { x: 0, z: 0 }, 0, undefined, batch, { x: 0, z: -6 })
+    // Farthest first: draw order alone would hand the slots to the far end.
+    for (let d = 13; d >= 2; d--) cast.person(officer, 0, -d, 0, 0)
+    cast.end()
+  }
+  frame()
+  frame()
+  const m = new T.Matrix4()
+  const placed: number[] = []
+  for (let i = 0; i < batch.bodies[1].mesh.count; i++) {
+    batch.bodies[1].mesh.getMatrixAt(i, m)
+    placed.push(-m.elements[14])
+  }
+  expect(placed.sort((a, b) => a - b)).toEqual([2, 3, 4, 5, 6, 7, 8])
+  batch.dispose()
+})

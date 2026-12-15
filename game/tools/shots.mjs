@@ -13,6 +13,9 @@
 // 30 minute ending: the runner, driven by the debug autopilot with a large wallet for bribes, runs at a debug time
 // scale of 300 (then 20, then 1 for the last 5 s), stops, turns to look back (camera held behind him), and the
 // result screen.
+// With "crowd" as the third argument it captures the near street crowd on a phone (chaser run, every tier given):
+// files <outDir>/<tier>-<name>.jpg for each [name, distance, tick, angle] of the default plan below or of a JSON
+// list given as the fourth argument; it waits for the warmed crowd batch and the heroes before the first capture.
 // With "load" as the third argument it captures the triangle load ladder (?lookdev&load=, see the block below).
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
@@ -26,7 +29,21 @@ const out = resolve(process.argv[2] ?? join(here, '../../docs/v3'))
 const tiers = (process.argv[3] ?? 'lite,medium,max').split(',')
 // street captures the live chase after the tile fade, with both heroes visible.
 const vehicles = process.argv[4] === 'vehicles'
-const street = vehicles || process.argv[4] === 'street'
+const crowdShots = process.argv[4] === 'crowd'
+/** Near crowd captures on the seed-56 chaser run: [file name, distance, tick, orbit angle, only this tier]. The
+ * boundary pairs put the waiting officer at 378 m just outside and just inside the near range (14 m, Max 25 m). */
+const crowdPlan = [
+  ['officer', 370, 1500, 0.12],
+  ['officer-close', 374.5, 1500, 0.35],
+  ['boundary-far', 363.8, 1500, 0, 'medium'],
+  ['boundary-near', 364.2, 1500, 0, 'medium'],
+  ['boundary-far', 352.8, 1500, 0, 'max'],
+  ['boundary-near', 353.2, 1500, 0, 'max'],
+  ['grandmother', 407.4, 2188, 0.48],
+  ['pavement', 1104, 100, 5.74],
+  ['jogger', 1104, 382, 5.74],
+]
+const street = vehicles || crowdShots || process.argv[4] === 'street'
 const feel = process.argv[4] === 'feel'
 const polish = process.argv[4] === 'polish'
 const lookdev = process.argv[4] === 'lookdev'
@@ -283,6 +300,23 @@ async function routeFeel(tier, role) {
     r.focus(0)
     return { types, vans, crossing, parked, cross }
   }, vehicles)
+  if (crowdShots) {
+    await page.waitForFunction(() => window.tagChain.stats.traffic && window.tagChain.stats.heroes, null, { timeout: 180000 })
+    const list = process.argv[5] ? JSON.parse(process.argv[5]) : crowdPlan
+    for (const [name, distance, tick, angle, only] of list) {
+      if (only && only !== tier) continue
+      const stats = await page.evaluate(async (opts) => {
+        Object.assign(window.tagChain, opts)
+        for (let i = 0; i < 18; i++) await new Promise(requestAnimationFrame)
+        const { calls, triangles, section } = window.tagChain.stats
+        return { calls, triangles, section }
+      }, { distance, tick, angle })
+      console.log(tier, name, JSON.stringify(stats))
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 90 })
+    }
+    await page.close()
+    return
+  }
   if (vehicles) {
     await page.waitForFunction(() => window.tagChain.stats.traffic && window.tagChain.stats.heroes)
     const v = plan.vans.crossing

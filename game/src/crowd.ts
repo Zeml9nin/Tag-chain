@@ -7,7 +7,7 @@ import { config as c } from './config'
 import { pose, type Item } from './world'
 import type { Obstacle } from './registry'
 
-import {batch,atlasMaterial,bundleGeometry,looks,type Cell} from './skins/cast'
+import {batch,atlasMaterial,bundleGeometry,faceOf,looks,type Cell} from './skins/cast'
 import { patchColors, pixelSquares } from './pixel'
 import { ground, placeAt } from './places'
 import { ambush, sample, type Van } from './routes'
@@ -38,6 +38,11 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
   let camera:{x:number;z:number}|undefined, transform:ReturnType<typeof frame>|undefined, origin=0
   let batch3d: Pedestrians | undefined, target: Point | undefined, floor: ((d:number)=>number) | undefined
   let seconds = 0
+  // Near batch slots go to the people closest to the camera: the previous frame's distances of every
+  // candidate give the cut-off (frames are coherent), so a jogger next to the camera never loses his
+  // slot to a walker further on. Preallocated, no per-frame allocation.
+  const seen = new Float32Array(64)
+  let seenCount = 0, cutoff = Infinity
   function person(def: Obstacle, x: number, z: number, walk: number, lean: number, swing = 0, fall = 0, f = 1, reach = 0,
     distance = NaN, turn = 0, seed = 0) {
     const location=transform?.(x,-z)
@@ -45,7 +50,17 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     const { id } = def
     // On pavement the opposite footway is 15.5 m across the traffic lanes.
     // Keep slots for the close pavement and joggers regardless of draw order.
-    if (batch3d && location && Math.abs(x) <= 10 && Math.abs(-z-origin) <= (tier === 'max' ? 25 : 14)) {
+    const near = tier === 'max' ? 25 : 14
+    if (batch3d && location && Math.abs(x) <= 10 && Math.abs(-z-origin) <= near) {
+      // People out of the narrow portrait view (more than about 25 degrees off the line from the camera to the
+      // runner, or behind it) rank after everyone in view.
+      let range = camera ? Math.hypot(location.x - camera.x, location.z - camera.z) : 0
+      if (camera && target) {
+        const ax = target.x - camera.x, az = target.z - camera.z
+        const aim = Math.hypot(ax, az)
+        if (aim > 0.1 && range > 0.1 && (ax * (location.x - camera.x) + az * (location.z - camera.z)) / (aim * range) < 0.9) range += 40
+      }
+      if (seenCount < seen.length) seen[seenCount++] = range
       const yaw = location.yaw + (f > 0 ? Math.PI : 0) + turn
       const dx = (target?.x ?? location.x) - location.x
       const dz = (target?.z ?? location.z) - location.z
@@ -55,31 +70,38 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
         (1 - T.MathUtils.smoothstep(Math.abs(toward),1.4,2)) : 0
       const kind = def.kind === 'officer' || def.kind === 'runner' ? def.kind :
         id === 'scarf' || id === 'beret' ? 'grandmother' : 'woman'
-      if (batch3d.put(kind,location.x,floor?.(-z) ?? 0,location.z,yaw,distance,
-        Math.max(-1.3,Math.min(1.3,toward)),lean,swing,fall,reach,seconds,seed,interest)) {
+      if (range <= cutoff && batch3d.put(kind,location.x,floor?.(-z) ?? 0,location.z,yaw,distance,
+        Math.max(-1.3,Math.min(1.3,toward)),lean,swing,fall,reach,seconds,seed,interest,id,
+        clamp((near - Math.abs(-z-origin)) / 3))) {
         if (lean) for (let s = -1; s <= 1; s += 2)
           add(x + lean * 0.3, 2.15 + s * 0.069, z, 0.23, 0.065, 0.09, 0xffbf22, 'plain', -s * lean * 0.71)
         return
       }
     }
-    const look = looks[id]
     const police = def.kind === 'officer',
       jogger = def.kind === 'runner',
-      pixel = id === 'pixel' || id === 'hoodie-pixel'
+      // Medium and Max: every officer wears the chaser's pixel-pattern uniform at every distance, as the near batch does.
+      uniform = photo && police,
+      pixel = uniform || id === 'pixel' || id === 'hoodie-pixel'
+    const look = looks[uniform ? 'pixel' : id]
     const head = x + lean * 0.34 + fall * 0.55
     const top = 1.69 - Math.abs(fall) * 0.36
     const body = x + lean * 0.15 + fall * 0.3
     const angle = -lean * 0.24 - fall * 0.55
     const [coat, coatCell] = look.coat
     const at = (dz: number) => z + f * dz
-    if(Math.abs(-z-origin)>(tier==='max'?25:14)){
-      round(body,1.14,z,.61,.92,.44,coat,coatCell,angle)
-      round(head,1.69,z,.235,.31,.23,skin)
-      round(head,1.78,z,.255,.19,.27,look.hair)
-      for(const s of [-1,1])round(body+s*.26,1.15,z,.15,.78,.18,coat,coatCell,s*.11,s*.26*Math.sin(walk))
+    if(Math.abs(-z-origin)>near){
+      // Medium and Max: the height, build and skin of the near figure that takes over at the boundary
+      // (grandmother 0.9, woman 0.95 of an officer's height).
+      const k = photo ? (id === 'scarf' || id === 'beret' ? 0.9 : id === 'trench' || id === 'puffer' ? 0.95 : 1) : 1
+      round(body,1.14*k,z,.61*k*(photo?.8:1),.92*k,.44*k,coat,coatCell,angle)
+      round(head,1.69*k,z,.235*k,.31*k,.23*k,photo?0xdca482:skin)
+      round(head,1.78*k,z,.255*k,.19*k,.27*k,look.hair)
+      if(uniform)add(head,1.86,z,.27,.09,.28,0x5f6b45,'ripstop')
+      for(const s of [-1,1])round(body+s*.26*k*(photo?.85:1),1.15*k,z,.15*k*(photo?.85:1),.78*k,.18*k,coat,coatCell,s*.11,s*.26*Math.sin(walk))
       if(lean)add(head+lean*.27,2.13,z,.25,.09,.11,0xffbf22)
-      for(const s of [-1,1])round(x+s*.115,.46,z,.21,1,.26,look.legs[0],look.legs[1],0,s*.22*Math.sin(walk))
-      if(pixel)for(const q of pixelSquares(4))add(body+q.x*.08,1.14+q.y*.07,at(.23),.12,.1,.02,q.color)
+      for(const s of [-1,1])round(x+s*.115*k,.46*k,z,.21*k,k,.26*k,look.legs[0],look.legs[1],0,s*.22*Math.sin(walk))
+      if(pixel)for(const q of pixelSquares(4))add(body+q.x*.08*k,(1.14+q.y*.07)*k,at(.23*k),.12*k,.1*k,.02,q.color)
       return
     }
     // Legs and shoes.
@@ -100,9 +122,9 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     add(head, top - 0.21, z, 0.3, look.collar, 0.3, coat, coatCell, angle)
     if (look.inner) add(body, 1.15, at(0.19), 0.2, 0.6, 0.02, look.inner[0], look.inner[1], angle)
     // Head, hair and face.
-    const faceId=2+['leather','cap','navy','scarf','beret','trench','puffer'].indexOf(({pixel:'leather',hoodie:'navy','hoodie-pixel':'cap'} as Record<string,string>)[id]??id)
+    const face=faceOf(id)
     heads.put(head,top,z,.24,.31,.25,faces?0xffffff:skin,'plain',angle,0,f>0?Math.PI:0)
-    heads.mesh.geometry.getAttribute('cell').setXY(heads.mesh.count-1,faceId%3,2-Math.floor(faceId/3))
+    heads.mesh.geometry.getAttribute('cell').setXY(heads.mesh.count-1,face[0],face[1])
     round(head,top+.068,at(-.048),.257,.224,.198,look.hair,'hair')
     if(!faces)for(const s of [-1,1]) add(head+s*.047,top+.013,at(.114),.023,.018,.02,dark)
     // Left arm (and, for officers, the right one) swings with the stride.
@@ -115,9 +137,11 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     if (!reach) arm(-1)
     if (pixel)
       // Pixel-pattern uniform: the chaser's squares on chest, back and thighs (same palette and layout).
-      for (const f2 of [-1, 1]) {
-        for (const q of pixelSquares(9)) add(body + q.x * 0.07, 1.16 + q.y * 0.075, z + f2 * 0.2, 0.1, 0.08, 0.02, q.color)
-        for (const s of [-1, 1]) for (const q of pixelSquares(3)) add(x + s * 0.12 + q.x * 0.03, 0.62 + q.y * 0.07, z + f2 * look.legW * 0.66, 0.07, 0.07, 0.02, q.color)
+      for (let f2 = -1; f2 <= 1; f2 += 2) {
+        // Medium and Max (every officer): five squares on the front only, within the shared triangle ceiling.
+        if (uniform && f2 !== f) continue
+        for (const q of pixelSquares(uniform ? 5 : 9)) add(body + q.x * 0.07, 1.16 + q.y * 0.075, z + f2 * 0.2, 0.1, 0.08, 0.02, q.color)
+        if (!uniform) for (const s of [-1, 1]) for (const q of pixelSquares(3)) add(x + s * 0.12 + q.x * 0.03, 0.62 + q.y * 0.07, z + f2 * look.legW * 0.66, 0.07, 0.07, 0.02, q.color)
       }
     if (jogger) {
       // Background runner: both arms pump, hood down on the back.
@@ -127,23 +151,23 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     }
     if (police) {
       arm(1)
-      if (pixel && !batch3d)
-        // Preserve the original Lite and first-frame figure.
+      if (pixel && !photo)
+        // Lite keeps its original figure; on Medium and Max the sleeve patch is the chaser's alone.
         for (const [k, tint] of patchColors.entries()) add(body - 0.39, 1.36 - k * 0.07, z, 0.02, 0.07, 0.13, tint)
       add(body, 0.92, at(0.19), 0.54, 0.08, 0.04, 0x1c1c22)
-      add(body + 0.14, 0.92, at(0.215), 0.09, 0.11, 0.02, 0xc9ccd2)
+      if (!uniform) add(body + 0.14, 0.92, at(0.215), 0.09, 0.11, 0.02, 0xc9ccd2)
       add(head + 0.17, top - 0.02, at(0.02), 0.03, 0.13, 0.03, 0xf2f2ee)
       if (pixel) round(head, top + 0.16, at(0.01), 0.29, 0.12, 0.3, 0x5f6b45, 'ripstop')
-      if (id === 'leather') {
+      if (id === 'leather' && !uniform) {
         add(head, top + 0.2, at(0.08), 0.32, 0.05, 0.12, 0x141521)
         add(body + 0.035, 1.15, at(0.195), 0.012, 0.56, 0.01, 0x9a9ea6)
       }
-      if (id === 'cap') {
+      if (id === 'cap' && !uniform) {
         round(head, top + 0.17, at(0.02), 0.305, 0.126, 0.31, 0x6a645c, 'tweed')
         add(head, top + 0.13, at(0.21), 0.34, 0.03, 0.14, 0x5e5850, 'tweed', 0, 0.2 * f)
         add(body - 0.3, 1.12, z, 0.1, 0.34, 0.3, 0xffffff, 'newspaper')
       }
-      if (id === 'navy') {
+      if (id === 'navy' && !uniform) {
         add(x + 0.2, 0.56, z, 0.06, 0.18, 0.16, 0x3a373e, 'twill')
         add(x - 0.2, 0.56, z, 0.06, 0.18, 0.16, 0x3a373e, 'twill')
         add(body, 0.9, z, 0.6, 0.07, 0.4, 0x1c1c22)
@@ -222,6 +246,17 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     begin(path?:ReturnType<typeof frame>,eye?:{x:number;z:number},at=0,lift?:(d:number)=>number,
       near?:Pedestrians, runner?:Point, time=0) {
       batch3d = photo && tier !== 'lite' ? near : undefined
+      cutoff = Infinity
+      if (batch3d && seenCount > batch3d.capacity) {
+        for (let i = 1; i < seenCount; i++) {
+          const v = seen[i]
+          let j = i - 1
+          for (; j >= 0 && seen[j] > v; j--) seen[j + 1] = seen[j]
+          seen[j + 1] = v
+        }
+        cutoff = seen[batch3d.capacity - 1] + 0.3
+      }
+      seenCount = 0
       target = runner
       floor = lift
       seconds = time
