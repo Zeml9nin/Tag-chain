@@ -14,6 +14,9 @@
 // scale of 300 (then 20, then 1 for the last 5 s), stops, turns to look back (camera held behind him), and the
 // result screen.
 // With "load" as the third argument it captures the triangle load ladder (?lookdev&load=, see the block below).
+// With "scenery" as the third argument it captures the scenery props on a phone (files <outDir>/<tier>-*.jpg): a
+// crossing with its corners from the pavement and from the zebra, the park entrance and the pavement's shop fronts,
+// and prints the calls and triangles of each view.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -31,6 +34,7 @@ const feel = process.argv[4] === 'feel'
 const polish = process.argv[4] === 'polish'
 const lookdev = process.argv[4] === 'lookdev'
 const rules5 = process.argv[4] === 'rules5'
+const sceneryShots = process.argv[4] === 'scenery'
 const { chromium } = createRequire(import.meta.url)('playwright')
 mkdirSync(out, { recursive: true })
 
@@ -167,7 +171,8 @@ for (const tier of polish || rules5 ? [] : tiers)
       if (role === 'runner') await routeFeel(tier, 'chaser')
       continue
     }
-    if (feel) {
+    if (feel || sceneryShots) {
+      if (sceneryShots && role === 'chaser') continue
       await routeFeel(tier, role)
       continue
     }
@@ -334,6 +339,33 @@ async function routeFeel(tier, role) {
       console.log(tier, name, distance, stats)
       if (!stats.bakes) throw Error('No tile baked')
       await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 90 })
+    }
+    await page.close()
+    return
+  }
+  if (sceneryShots) {
+    if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes)
+    const first = {}
+    plan.types.slice(1, 120).forEach((name, i) => (first[name] ??= i + 1))
+    const pave = plan.types.findIndex((t, i) => i > 0 && t === 'crossing' && plan.types[i - 1] === 'pavement')
+    const views = [
+      ['crossing-zebra', first.crossing * 108 + 3, 0],
+      ['crossing-corner', first.crossing * 108 - 12, 0],
+      ['park-entrance', first.park * 108 - 12, 0],
+      ['park-inside', first.park * 108 + 20, 0],
+      ['pavement', first.pavement * 108 + 20, 0],
+      ['pavement-shops', first.pavement * 108 + 40, -0.5],
+    ]
+    if (pave > 0) views.push(['pavement-to-crossing', pave * 108 - 16, 0])
+    for (const [name, distance, angle] of views) {
+      const stats = await page.evaluate(async (o) => {
+        Object.assign(window.tagChain, o)
+        for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame)
+        const { calls, triangles, section } = window.tagChain.stats
+        return { calls, triangles, section }
+      }, { distance, angle, tick: 20 })
+      console.log(tier, name, distance, JSON.stringify(stats))
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 88 })
     }
     await page.close()
     return
