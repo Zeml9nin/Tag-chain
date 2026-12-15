@@ -1,8 +1,8 @@
 import { it, expect } from 'vitest'
-import { Route, length, sets, current, granny, sample, stages7, edge7, edgeAt, chaseTick, calm, undergroundWeights } from '../src/routes'
+import { Route, length, sets, current, granny, sample, stages7, edge7, edgeAt, chaseTick, calm, undergroundWeights, pressure7 } from '../src/routes'
 import { config as c, capTicks } from '../src/config'
 import { pose } from '../src/world'
-import { actor, advance, blocks, initial, step } from '../src/simulation'
+import { actor, advance, blocks, initial, step, pressureAt } from '../src/simulation'
 import { steer, autopilot } from '../src/bot'
 import { scriptedRecordings } from '../src/recordings'
 
@@ -44,7 +44,7 @@ it('city-7 is the current set: the city-6 weights, rules 7, the stage table and 
 })
 
 it('city-7 routes and bot matches are deterministic: digest of the phase 2 content (changes only on purpose)', () => {
-  expect(digest('city-7')).toBe('e220f60')
+  expect(digest('city-7')).toBe('5a9a7288')
 }, 60000)
 
 it('city-7 stage table: stages in order, rows, people, vans, cash and the edge never fall from one stage to the next', () => {
@@ -250,4 +250,46 @@ it('city-7 touch: a runner set back to or behind the chaser is touched whatever 
     expect(after.chaser.z).toBeGreaterThan(after.runner.z - (set === 'city-7' ? 0 : 1))
     expect(after.result).toBe(rule)
   }
+})
+
+it('city-7 pressure: the chaser gains on an error-free runner, capped; a hit or a bribe resets it; none on rules 6 and earlier', () => {
+  const route = new Route(5, 'city-7')
+  const minute = 60 * c.hz
+  const at = (tick: number, free?: number) => pressureAt(route, { ...initial(), tick, free })
+  expect(at(0)).toBe(0)
+  expect(at(minute)).toBeCloseTo(pressure7.rate, 12)
+  expect(at(2 * minute, minute)).toBeCloseTo(pressure7.rate, 12)
+  expect(at(60 * minute)).toBe(pressure7.cap)
+  for (let n = 1; n <= 6; n++) expect(pressureAt(new Route(5, 'city-' + n), { ...initial(), tick: 20 * minute })).toBe(0)
+  // A hit resets it: a steering runner who skips a fifth of the rows, against the autopilot chaser.
+  let s = initial()
+  while (s.runner.hit !== c.hitTicks) {
+    const row = route.ahead(s.runner.z, s.runner.lastZ)
+    const runner = row && sample(5, Math.floor(row.z), 42) < 0.2 ? [] : steer(s.runner, 'runner', route, s.tick + 1)
+    s = step(s, route, { runner, chaser: autopilot(s, 'chaser', route) }).state
+  }
+  expect(s.free).toBe(s.tick)
+  // A bribe resets it: the chaser touches a runner who can pay.
+  const b = { ...initial(c.bribe), tick: 5 * minute }
+  b.runner = { ...b.runner, z: 40, lane: 0 }
+  b.chaser = { ...b.chaser, z: 39.5, lane: 0 }
+  const paid = step(b, route, { runner: [], chaser: [] }).state
+  expect(paid.price).toBe(2 * c.bribe)
+  expect(paid.free).toBe(paid.tick)
+  // The chaser runs faster by the pressure: same spot and tick, error-free for 3 minutes against fresh.
+  const tick = 10 * minute + 30
+  let i = 1
+  while (route.typeAt(i).stairs) i++
+  const run = (free: number) => {
+    const a = actor(i * length + 50)
+    a.lastZ = i * length + length
+    advance(a, 'chaser', [], route, () => {}, tick, pressureAt(route, { ...initial(), tick, free }))
+    return a.z - (i * length + 50)
+  }
+  expect(run(tick - 3 * minute) - run(tick)).toBeCloseTo((3 * pressure7.rate) / c.hz, 9)
+  // City-6 keeps its state shape: no pressure field is set.
+  const six = new Route(5, 'city-6')
+  let t = initial()
+  for (let k = 0; k < 600; k++) t = step(t, six, { runner: steer(t.runner, 'runner', six, t.tick + 1), chaser: [] }).state
+  expect(t.free).toBeUndefined()
 })

@@ -21,6 +21,8 @@ export function initial(runner = 0, chaser = 0) {
     result: null as Role | null,
     price: Number(c.bribe),
     immuneUntil: 0,
+    /** Rules 7: tick of the runner's last hit or bribe (absent: the run's start). Undefined on earlier sets. */
+    free: undefined as number | undefined,
   }
 }
 /** Strict proximity at one tick. */
@@ -36,8 +38,17 @@ export function blocks(item: Item, role: Role, rules: number) {
   if (item.against) return item.against === role
   return rules < 5 || role === 'runner' || item.obstacle.kind !== 'officer'
 }
+/**
+ * Rules 7 pressure (metres per second added to the chaser's edge) at a state: the set's rate for every minute since the
+ * runner's last hit or bribe, capped. From simulation state only, so recordings replay it.
+ */
+export function pressureAt(route: Route, state: ReturnType<typeof initial>) {
+  const p = route.pressure
+  if (!p || route.rules < 7) return 0
+  return Math.min(p.cap, (p.rate * (state.tick - (state.free ?? 0))) / (60 * c.hz))
+}
 /** Mutate a private actor copy. Passing a row consumes it even after a setback. */
-export function advance(a: Actor, role: Role, actions: Action[], items: Item[] | Route, emit: Emit, tick: number) {
+export function advance(a: Actor, role: Role, actions: Action[], items: Item[] | Route, emit: Emit, tick: number, pressure = 0) {
   if (a.knock) a.knock--
   if (a.lean) a.lean -= Math.sign(a.lean)
   const before = a.lane
@@ -51,7 +62,7 @@ export function advance(a: Actor, role: Role, actions: Action[], items: Item[] |
   const target = road ? items.ahead(a.z, a.lastZ) : undefined
   let speed = (road && role === 'chaser' ? c.route.chaseSpeed : c.speed[role])
   // Rules 7: the chaser's edge over the runner grows by run minute (set data, `edgeAt`).
-  if (road && role === 'chaser' && items.rules >= 7 && items.edge) speed = c.speed.runner + edgeAt(items.edge, tick)
+  if (road && role === 'chaser' && items.rules >= 7 && items.edge) speed = c.speed.runner + edgeAt(items.edge, tick) + pressure
   if (road) {
     const i = Math.max(0, Math.floor(a.z / c.route.length))
     const type = items.typeAt(i)
@@ -106,7 +117,11 @@ export function step(
     for (const slot of items.slots) for (const item of slot.items) help(item)
   } else items.forEach(help)
   advance(runner, 'runner', inputs.runner, items, emit, tick)
-  advance(chaser, 'chaser', inputs.chaser, items, emit, tick)
+  // Rules 7: the chaser gains on a runner who has made no mistake for a while (see `pressureAt`).
+  const seven = items instanceof Route && items.rules >= 7
+  advance(chaser, 'chaser', inputs.chaser, items, emit, tick, seven ? pressureAt(items as Route, state) : 0)
+  let free = state.free
+  if (seven && runner.hit === c.hitTicks) free = tick
   let result: Role | null = null
   const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
   // Rules 7: a runner at or behind the chaser is touched whatever the lanes, so a setback (or a chaser overtaking
@@ -121,6 +136,7 @@ export function step(
       chaser.z -= c.setback * c.speed.chaser
       emit('bribe', price)
       price *= 2
+      if (seven) free = tick
     } else {
       result = 'chaser'
       emit('caught', undefined)
@@ -139,5 +155,5 @@ export function step(
   })
   if (!result && tick >= Math.min(endTick, capTicks)) result = endTick < capTicks ? endWinner : 'runner'
   if (result) emit('runEnded', result)
-  return { state: { runner, chaser, tick, result, price, immuneUntil }, events }
+  return { state: { runner, chaser, tick, result, price, immuneUntil, free }, events }
 }
