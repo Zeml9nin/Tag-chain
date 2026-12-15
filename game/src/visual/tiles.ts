@@ -5,7 +5,8 @@ import { length } from '../routes'
 import { config } from '../config'
 import { places, stairs } from '../places'
 import { mood } from './light'
-import { directShade, drySurface, facadeFill, facadeKey } from './street'
+import { dayUniforms, directShade, drySurface, facadeFill, facadeKey } from './street'
+import { day } from './daytime'
 
 /**
  * How a route type takes the tiles. sun: the projected shade of its buildings and trees on a white sky;
@@ -69,6 +70,9 @@ export function streetTiles(renderer: T.WebGLRenderer) {
   const modes = new T.Vector3()
   uniforms.tileWeight = { value: weights }
   uniforms.tileMode = { value: modes }
+  Object.assign(uniforms, { dayFill: day.fill, daySun: day.sun, dayLamp: day.lamp, dayEnv: day.env })
+  // A sun tile is baked one of two ways: by day the shade of buildings and trees (shade layer), after sunset the
+  // street lamp pools (night: a dark base and the pools). Both read zero light at sunset, when the switch is made.
   const capacity = [1500, 12, 2400]
   const slots = [0, 1, 2].map((i) => {
     const target = new T.WebGLRenderTarget(288, length * 8, { format: T.RedFormat, depthBuffer: false })
@@ -90,7 +94,7 @@ export function streetTiles(renderer: T.WebGLRenderer) {
       bake.add(mesh)
       return { geometry, position, color, mesh, count: 0, capacity: capacity[k] }
     })
-    return { target, basis, bend, layers, index: -1, ready: false }
+    return { target, basis, bend, layers, index: -1, ready: false, sunny: false, night: false }
   })
   type Layer = (typeof slots)[number]['layers'][number]
   let active = -1
@@ -148,7 +152,9 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     }
     for (const layer of slot.layers) layer.count = 0
     active = i
-    if (light.mode !== 'tunnel') return
+    slot.sunny = light.mode !== 'tunnel'
+    // Night base of a sun tile: dark over the section (the margin before it stays neutral for the spill).
+    if (slot.sunny) return quad(slot.layers[1], -half, 0, half, 0, half, length, -half, length, 0)
     // Below street level: dark, then daylight down each flight of stairs fading into the bore.
     const [, base, glow] = slot.layers
     const w = boreOf(kind) + 0.1,
@@ -207,6 +213,12 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     const slot = slots[active]
     blob(slot.layers[2], x, d - slot.index * length, r, r * 1.2, value, dark)
   }
+  /** Pool of a street lamp whose head is over (x, d) on a sun tile (baked after sunset only). */
+  function streetLamp(x: number, d: number) {
+    if (active < 0 || !slots[active].sunny) return
+    const slot = slots[active]
+    blob(slot.layers[2], x, d - slot.index * length, 4.2, 5, 1, 0, 0.45, 0.3)
+  }
   /**
    * Light over a rectangle of a tunnel tile, from x0 to x1 and d0 to d1 (a lit shop front, a band under strip
    * lights): value v0 at d0, changing evenly to v1 at d1.
@@ -226,6 +238,7 @@ export function streetTiles(renderer: T.WebGLRenderer) {
   function advance(center: number, seam: boolean) {
     if (seam || !warmed || dead) return
     let pending = -1
+    const night = day.night
     for (let j = 0; j < 3; j++) {
       const index = center + (j === 2 ? -1 : j)
       const i = index % 3
@@ -233,15 +246,19 @@ export function streetTiles(renderer: T.WebGLRenderer) {
         weights.setComponent((index + 3) % 3, 0)
         continue
       }
+      // A sun tile baked for the other side of sunset is baked again, keeping its weight (both read no light then).
+      const stale = slots[i].sunny && slots[i].night !== night
       if (slots[i].ready) weights.setComponent(i, Math.min(1, weights.getComponent(i) + 0.125))
-      else if (pending < 0) pending = i
+      if ((!slots[i].ready || stale) && pending < 0) pending = i
     }
     if (pending < 0) return
     const start = debug.on ? performance.now() : 0
     const slot = slots[pending]
+    const again = slot.ready
     for (let i = 0; i < 3; i++)
-      for (const layer of slots[i].layers) {
-        layer.mesh.visible = i === pending && layer.count > 0
+      for (let k = 0; k < 3; k++) {
+        const layer = slots[i].layers[k]
+        layer.mesh.visible = i === pending && layer.count > 0 && (!slot.sunny || (k === 0) !== night)
         if (i !== pending) continue
         layer.position.needsUpdate = layer.color.needsUpdate = true
         layer.geometry.setDrawRange(0, layer.count)
@@ -255,7 +272,8 @@ export function streetTiles(renderer: T.WebGLRenderer) {
       debug.stats.bakes++
     }
     slot.ready = true
-    weights.setComponent(pending, 0.125)
+    slot.night = night
+    if (!again) weights.setComponent(pending, 0.125)
   }
   const attached = new WeakSet<T.Material>()
   /**
@@ -285,7 +303,13 @@ export function streetTiles(renderer: T.WebGLRenderer) {
           tileTint=mix(vec3(1.),tile.w>.5 ? tunnelLight(tile.x)*1.35 : vec3(1.),tile.y);`)
         directShade(s)
         const end = '#include <lights_fragment_end>'
-        s.fragmentShader = 'varying vec3 tileTint;\n' + s.fragmentShader.replace(end, end + `
+        // Reflections and image-based light of physical materials (heroes, vehicles) follow the sky of the time of day.
+        s.fragmentShader = 'varying vec3 tileTint; uniform vec3 dayEnv;\n' + s.fragmentShader.replace(end, `
+          #if defined( RE_IndirectSpecular )
+            radiance*=dayEnv;
+            iblIrradiance*=dayEnv;
+          #endif
+          ` + end + `
           reflectedLight.directDiffuse*=tileTint;
           reflectedLight.directSpecular*=tileTint;
           reflectedLight.indirectDiffuse*=tileTint;
@@ -297,10 +321,12 @@ export function streetTiles(renderer: T.WebGLRenderer) {
         vec3 wp=(modelMatrix*vec4(transformed,1.)).xyz;
         streetPoint=wp.xzy;`)
       const map = '#include <map_fragment>'
+      // Lit by the scene lights too (max road and paving): those lights already carry the time of day.
+      const lit = !(m instanceof T.MeshBasicMaterial)
       const facadeLight = `
           float facing=tile.z>0. ? ${-mood.sun.x} : 0.;
           float key=facing*${facadeKey}*mix(sun,1.,smoothstep(0.,5.,streetPoint.z));
-          diffuseColor.rgb*=${facadeFill}+key*vec3(1.,.745,.456);`
+          diffuseColor.rgb*=${facadeFill}*dayFill+key*vec3(1.,.745,.456)*daySun;`
       const own =
         kind === 'wall'
           ? facadeLight
@@ -313,13 +339,14 @@ export function streetTiles(renderer: T.WebGLRenderer) {
           }`
             : `
           ${kind === 'paving' ? 'diffuseColor=original;' : ''}
-          ${drySurface(kind === 'paving', true)}`
+          ${drySurface(kind === 'paving', true, lit)}`
       s.fragmentShader = varying + lookup + s.fragmentShader.replace(map, `
         vec4 tile=streetLight(streetPoint);
         float sun=tile.x;
         vec4 original=diffuseColor;
         ${map}
         vec4 fallback=diffuseColor;
+        ${lit ? '' : 'fallback.rgb*=mix(dayFill,daySun,.4);'}
         if(tile.w>.5) diffuseColor.rgb*=tunnelLight(sun);
         else {${own}
         }
@@ -335,7 +362,7 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     }
     for (const ink of inks) ink.dispose()
   }
-  return { section, roof, across, canopy, pool, patch, advance, warm, attach, dispose, weights }
+  return { section, roof, across, canopy, pool, streetLamp, patch, advance, warm, attach, dispose, weights }
 }
 
 /**
@@ -344,11 +371,11 @@ export function streetTiles(renderer: T.WebGLRenderer) {
  * Explicit samplers work on WebGL2 without dynamic indexing.
  */
 const lookup = `
-uniform vec3 tileWeight;
+${dayUniforms}uniform vec3 tileWeight;
 uniform vec3 tileMode;
 ${[0, 1, 2].map((i) => `uniform vec4 tileBasis${i}; uniform vec4 tileBend${i}; uniform sampler2D tileMap${i};`).join('\n')}
 vec3 tunnelLight(float l){
-  return vec3(.04,.05,.08)+l*mix(vec3(1.75,1.2,.68),vec3(1.3,1.26,1.2),smoothstep(.62,.95,l));
+  return vec3(.04,.05,.08)+l*mix(vec3(1.75,1.2,.68),vec3(1.3,1.26,1.2)*dayFill,smoothstep(.62,.95,l));
 }
 vec4 streetLight(highp vec3 world){
   vec4 own=vec4(1.,0.,0.,0.);
