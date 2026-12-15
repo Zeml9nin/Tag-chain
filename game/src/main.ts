@@ -7,7 +7,6 @@ import { initial, step } from './simulation'
 import { autopilot, steer } from './bot'
 import { create, load, reader, opponent as follow, LocalRecordingStore, type RecordingStore } from './recordings'
 import { render } from './render'
-import { CameraDirector } from './camera'
 import { controls } from './input'
 import { home } from './content'
 import { loadLooks, loaded, progress, type Looks } from './photo'
@@ -209,7 +208,6 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   cue('chase')
   view.canvas.addEventListener('webglcontextlost', pressure, { once: true })
   const bus = new Bus()
-  const director = new CameraDirector(bus, role, ui.reduceMotion())
   const acted = ui.hud(bus, role)
   const pending: Action[] = []
   const detach = controls(view.canvas, (action) => {
@@ -284,24 +282,18 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
     const dt = debug.paused ? 0 : real * debug.timeScale
     if (!debug.on && !document.hidden) quality.sample(now - last, rate)
     last = now
-    director.update(dt)
-    accumulator += dt * c.hz * director.scale
+    accumulator += dt * c.hz
     while (accumulator >= 1 && !state.result) {
       tick()
       accumulator--
     }
-    if (debug.on) {
-      debug.stats.tick = state.tick
-      debug.stats.angle = director.angle
-      debug.stats.scale = director.scale
-      debug.stats.active = director.active
-    }
+    if (debug.on) debug.stats.tick = state.tick
     ui.sign(items, state[role].z, state.tick)
     // The cars glide between ticks: the share of the next tick already elapsed (the clock runs ahead of the state).
-    view.frame(state, role, director.angle, dt, Math.min(1, Math.max(0, accumulator)))
+    view.frame(state, role, dt, Math.min(1, Math.max(0, accumulator)))
     if (state.result) ended += real
-    // A runner who got away gets time to turn and look back even without the final orbit (reduced motion).
-    if (!state.result || director.active || (state.result === 'runner' && ended < 0.6)) requestAnimationFrame(frame)
+    // A runner who got away gets time to turn and look back before the result screen.
+    if (!state.result || (state.result === 'runner' && ended < 0.6)) requestAnimationFrame(frame)
     else {
       // The frame was drawn in this task, so the drawing buffer still holds it: keep it for the result screen.
       let still = ''

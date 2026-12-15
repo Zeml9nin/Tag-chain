@@ -10,11 +10,6 @@ import { canVibrate, haptics, hapticsOn, setHaptics } from './haptics'
 import { Hints, hintsDue, markHints, resetHints } from './hints'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
-let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-/** Read motion preference at run start. */
-export function reduceMotion() {
-  return reduced
-}
 function button(selector: string, fn: () => void) {
   main.querySelector<HTMLButtonElement>(selector)!.onclick = fn
 }
@@ -80,11 +75,9 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
     <strong>${error ? s.error : s.name}</strong><div id="load" hidden><span></span></div></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
-    <p>${help()}</p><div class="opts"><label><input type="checkbox" id="reduce" ${reduced ? 'checked' : ''}>${s.reduce}</label>
-    <label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
+    <p>${help()}</p><div class="opts"><label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
     ${canVibrate() ? `<label><input type="checkbox" id="haptics" ${hapticsOn() ? 'checked' : ''}>${s.haptics}</label>` : ''}
     <button id="howto" type="button">${s.howto}</button></div>
-    <div id="motion" ${reduced ? '' : 'hidden'}>${s.notice}</div>
     ${graphics ? graphicsControl(graphics) : ''}<p class="ver">v3.1 &middot; ${current}</p></footer>`
   button('#lang', () => {
     lang = lang === 'uk' ? 'en' : 'uk'
@@ -92,10 +85,6 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
   })
   const select = main.querySelector('select')
   if (select && graphics) select.onchange = () => graphics.change(select.value as Setting)
-  main.querySelector<HTMLInputElement>('#reduce')!.onchange = (e) => {
-    reduced = (e.target as HTMLInputElement).checked
-    main.querySelector<HTMLElement>('#motion')!.hidden = !reduced
-  }
   main.querySelector<HTMLInputElement>('#music')!.onchange = (e) => setMusic((e.target as HTMLInputElement).checked)
   const vibration = main.querySelector<HTMLInputElement>('#haptics')
   if (vibration) vibration.onchange = () => setHaptics(vibration.checked)

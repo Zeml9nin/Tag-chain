@@ -31,11 +31,6 @@ export const config = {
   /** Rules 5: share of blocking rows a runner on autopilot runs into on purpose (seeded per row). */
   autopilotMiss: 0.35,
   frameLimit: 0.1,
-  // Slow-motion orbit (owner's phone feedback: it was too often and too fast to read as slow motion). A full turn takes
-  // `duration` seconds of real time while the run plays at `slow` of its speed. A near miss or a helper starts one at
-  // most every `cooldown` seconds, a bribe at most every `major` seconds; the end of the run always does, in `final`
-  // seconds so the result screen is not kept waiting.
-  camera: { cooldown: 90, major: 20, duration: 4, final: 2.4, slow: 0.15 },
   rating: 1000,
   swipe: 22,
   maxPixelRatio: 1.6,

@@ -1,7 +1,7 @@
 /**
  * Test hooks, active only with `?debug` in the URL (used by tools/shots.mjs and tools/budget.mjs).
  * minute and weather fix the time of day and the weather of the look.
- * auto lets the autopilot play the local role, angle fixes the orbit angle, tick fixes the drawn tick, paused stops the simulation clock, timeScale speeds it up.
+ * auto lets the autopilot play the local role, angle fixes the view angle around the player (capture and budget tools only; the game camera never turns), tick fixes the drawn tick, paused stops the simulation clock, timeScale speeds it up.
  * stats holds the last frame's draw calls and triangles and recent frame times.
  */
 export const debug = {
@@ -50,9 +50,6 @@ export const debug = {
     geometries: 0,
     section: '',
     tick: 0,
-    angle: 0,
-    scale: 1,
-    active: false,
     calls: 0,
     triangles: 0,
     textures: 0,

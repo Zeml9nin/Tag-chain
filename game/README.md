@@ -16,9 +16,9 @@ Choose Runner to escape until the 30-minute cap or Chaser to tag the runner. Swi
 
 The runner can collect $100 bundles at least 132 m apart. On the first touch, a runner with $1,000 automatically pays the chaser, gains two seconds of immunity and sets the chaser back by 1.5 seconds of travel. Each payment doubles the next price. Insufficient funds end the run. The local wallet carries over, while the price resets. A touch requires matching lanes and a gap below 1.15 m or a same-tick crossing.
 
-The runner sees an eased slow-motion orbit (a full turn in 4 s at 15 % run speed) for close passes and pedestrian help at most every 90 s, for payments at most every 20 s, and a shorter final turn (2.4 s) for the result, which bypasses the waits. The chaser's camera does not orbit. Reduce camera motion disables turns and time scaling.
+The camera always follows the player from behind. There is no orbit and no slow motion (removed on the owner's word); a runner who gets away turns and looks back before the result screen.
 
-Run `npm run balance -- --all` for per-seed data. After building, `npm run orbit` uses Playwright and Chromium like the budget tool. It records both roles and captures four views under `docs/v3/`. See [the report](../docs/v3/report.md).
+Run `npm run balance -- --all` for per-seed data. See [the report](../docs/v3/report.md).
 
 ## Routes and quality
 

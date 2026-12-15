@@ -227,8 +227,9 @@ export function render(
     draw()
   }
   /** sub: share of the next simulation tick already elapsed (0..1), used by moving cars only. */
-  function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub = 0) {
-    angle = (debug.angle ?? angle) % (2 * Math.PI)
+  function frame(state: ReturnType<typeof initial>, role: Role, dt: number, sub = 0) {
+    // The game camera always follows from behind; a view angle exists only for the capture and budget tools.
+    const angle = (debug.angle ?? 0) % (2 * Math.PI)
     if (debug.tick !== null) {
       state = { ...state, tick: debug.tick }
       sub = 0
@@ -404,7 +405,7 @@ export function render(
         quiet = true
         try {
           for (let i = 0; i < frames && !disposed; i++) {
-            if (run) frame(run.state, run.role, 0, 0, 0)
+            if (run) frame(run.state, run.role, 0, 0)
             else title(0)
             report((i + 1) / frames)
             await yieldFrame()
@@ -447,7 +448,7 @@ export function render(
 
 type Live = { title(time: number): void; frame: Frame; dispose(): void; steps: Steps }
 type Steps = (run?: { state: ReturnType<typeof initial>; role: Role }) => Step[]
-type Frame = (state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub?: number) => void
+type Frame = (state: ReturnType<typeof initial>, role: Role, dt: number, sub?: number) => void
 
 /**
  * The handle given to the caller. The result screen keeps the finished run's handle (its retry button closes over
@@ -459,7 +460,7 @@ function handle(canvas: HTMLCanvasElement, scene: Live) {
   return {
     canvas,
     title: (time: number) => live?.title(time),
-    frame: ((state, role, angle, dt, sub) => live?.frame(state, role, angle, dt, sub)) as Frame,
+    frame: ((state, role, dt, sub) => live?.frame(state, role, dt, sub)) as Frame,
     steps: ((run) => live?.steps(run) ?? []) as Steps,
     dispose() {
       const s = live
