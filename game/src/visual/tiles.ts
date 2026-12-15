@@ -1,67 +1,193 @@
 import * as T from 'three'
 import { debug } from '../debug'
+import { Registry } from '../registry'
 import { length } from '../routes'
+import { config } from '../config'
+import { places, stairs } from '../places'
 import { mood } from './light'
 import { directShade, drySurface, facadeFill, facadeKey } from './street'
+
+/**
+ * How a route type takes the tiles. sun: the projected shade of its buildings and trees on a white sky;
+ * tunnel: dark below street level, warm lamp pools and daylight down the stairs. Types without an entry keep
+ * their original light.
+ */
+export interface TileLight {
+  id: string
+  mode: 'sun' | 'tunnel'
+}
+export const tileLights = new Registry<TileLight>()
+for (const id of ['street', 'pavement', 'crossing', 'turn', 'courtyard', 'park']) tileLights.register({ id, mode: 'sun' })
+tileLights.register({ id: 'underpass', mode: 'tunnel' })
+const lights = new Map(tileLights.all().map((t) => [t.id, t]))
+
+/** Each tile also covers this much of the section before it, so shade cast back over a border is kept. */
+export const margin = 16
+const half = 18
+/** Half-width of the tunnel below street level (walls of the underpass place). */
+const bore = places.get('underpass').walls[0]
+const arc = config.route.arc,
+  radius = arc / (Math.PI / 2),
+  bendStart = length / 2 - arc / 2
+/** Value of the dark tunnel, of a lamp pool's centre and of daylight at the stairs (direct light share). */
+const dark = 0.07,
+  lamp = 0.6,
+  overlap = 0.3
+// Ground shift of a 1 m high caster along the sun (local x and d).
+const sunX = -mood.sun.x / mood.sun.y,
+  sunD = mood.sun.z / mood.sun.y
 
 // One cache per run. The same section always occupies the same slot, even after a seek.
 export function streetTiles(renderer: T.WebGLRenderer) {
   const bake = new T.Scene()
   bake.background = new T.Color(0xffffff)
-  const camera = new T.OrthographicCamera(-18, 18, length, 0, 0, 2)
+  const camera = new T.OrthographicCamera(-half, half, length, -margin, 0, 2)
   camera.position.z = 1
-  const ink = new T.MeshBasicMaterial({ color: 0, side: T.DoubleSide, toneMapped: false })
+  // Shade takes the darkest value, light the brightest; the tunnel base overwrites.
+  const blend = (equation: T.BlendingEquation | null) => {
+    const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, toneMapped: false })
+    if (equation !== null) Object.assign(m, { blending: T.CustomBlending, blendEquation: equation })
+    return m
+  }
+  const inks = [blend(T.MinEquation), blend(null), blend(T.MaxEquation)]
   const uniforms: Record<string, T.IUniform> = {}
   const weights = new T.Vector3()
+  const modes = new T.Vector3()
   uniforms.tileWeight = { value: weights }
+  uniforms.tileMode = { value: modes }
+  const capacity = [1500, 12, 1200]
   const slots = [0, 1, 2].map((i) => {
     const target = new T.WebGLRenderTarget(288, length * 8, { format: T.RedFormat, depthBuffer: false })
     renderer.initRenderTarget(target)
     const basis = new T.Vector4()
+    const bend = new T.Vector4()
     uniforms['tileBasis' + i] = { value: basis }
+    uniforms['tileBend' + i] = { value: bend }
     uniforms['tileMap' + i] = { value: target.texture }
-    const geometry = new T.BufferGeometry()
-    const vertices = new T.BufferAttribute(new Float32Array(length / 12 * 6 * 3), 3)
-    geometry.setAttribute('position', vertices)
-    const mesh = new T.Mesh(geometry, ink)
-    mesh.frustumCulled = false
-    bake.add(mesh)
-    return { target, basis, vertices, mesh, index: -1, ready: false, count: 0 }
+    const layers = inks.map((ink, k) => {
+      const geometry = new T.BufferGeometry()
+      const position = new T.BufferAttribute(new Float32Array(capacity[k] * 3), 3)
+      const color = new T.BufferAttribute(new Uint8Array(capacity[k] * 3), 3, true)
+      geometry.setAttribute('position', position)
+      geometry.setAttribute('color', color)
+      const mesh = new T.Mesh(geometry, ink)
+      mesh.frustumCulled = false
+      mesh.renderOrder = k
+      bake.add(mesh)
+      return { geometry, position, color, mesh, count: 0, capacity: capacity[k] }
+    })
+    return { target, basis, bend, layers, index: -1, ready: false }
   })
+  type Layer = (typeof slots)[number]['layers'][number]
   let active = -1
-  function section(index: number, kind: string, x: number, z: number, yaw: number) {
+  function vertex(layer: Layer, x: number, d: number, value: number) {
+    if (layer.count >= layer.capacity) return
+    // A normalised attribute takes 0..1 and stores bytes.
+    layer.position.setXYZ(layer.count, x, d, 0)
+    layer.color.setXYZ(layer.count++, value, value, value)
+  }
+  function quad(layer: Layer, x0: number, d0: number, x1: number, d1: number, x2: number, d2: number, x3: number, d3: number, v0: number, v1 = v0, v2 = v1, v3 = v0) {
+    if (layer.count + 6 > layer.capacity) return
+    vertex(layer, x0, d0, v0)
+    vertex(layer, x1, d1, v1)
+    vertex(layer, x2, d2, v2)
+    vertex(layer, x0, d0, v0)
+    vertex(layer, x2, d2, v2)
+    vertex(layer, x3, d3, v3)
+  }
+  /** Soft round blob: value at the centre, held over the core, easing to the rim value at the edge. */
+  function blob(layer: Layer, x: number, d: number, rx: number, rd: number, centre: number, rim: number) {
+    const n = 8,
+      core = 0.7,
+      mid = centre + (rim - centre) * 0.15
+    if (layer.count + n * 9 > layer.capacity) return
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * 2 * Math.PI,
+        b = ((k + 1) / n) * 2 * Math.PI
+      const ca = Math.cos(a),
+        sa = Math.sin(a),
+        cb = Math.cos(b),
+        sb = Math.sin(b)
+      vertex(layer, x, d, centre)
+      vertex(layer, x + rx * core * ca, d + rd * core * sa, mid)
+      vertex(layer, x + rx * core * cb, d + rd * core * sb, mid)
+      quad(layer, x + rx * core * ca, d + rd * core * sa, x + rx * ca, d + rd * sa, x + rx * cb, d + rd * sb, x + rx * core * cb, d + rd * core * sb, mid, rim, rim, mid)
+    }
+  }
+  function section(index: number, kind: string, x: number, z: number, yaw: number, turn = 0) {
     const i = index % 3
     const slot = slots[i]
     active = -1
-    if (kind !== 'street' && kind !== 'pavement' && kind !== 'crossing') {
+    const light = lights.get(kind)
+    if (!light) {
       slot.index = -1
       weights.setComponent(i, 0)
       return
     }
     slot.basis.set(x, z, Math.cos(yaw), Math.sin(yaw))
+    slot.bend.set(turn, radius, bendStart, arc)
+    modes.setComponent(i, light.mode === 'tunnel' ? 1 : 0)
     if (slot.index !== index) {
       slot.index = index
       slot.ready = false
       weights.setComponent(i, 0)
     }
-    slot.count = 0
+    for (const layer of slot.layers) layer.count = 0
     active = i
+    if (light.mode !== 'tunnel') return
+    // Below street level: dark, then daylight down each flight of stairs fading into the bore.
+    const [, base, glow] = slot.layers
+    const w = bore + 0.1
+    quad(base, -w, 0, w, 0, w, length, -w, length, dark)
+    for (const [a, b, c] of [
+      [0, stairs, stairs + 9],
+      [length, length - stairs, length - stairs - 9],
+    ]) {
+      quad(glow, -w, a, w, a, w, b, -w, b, 1, 1, 0.9, 0.9)
+      quad(glow, -w, b, w, b, w, c, -w, c, 0.9, 0.9, dark, dark)
+    }
+  }
+  /** Shade of a wall from (x0, d0) to (x1, d1), h metres high, on the active tile. */
+  function wall(x0: number, d0: number, x1: number, d1: number, height: number) {
+    if (active < 0) return
+    const slot = slots[active]
+    const o = slot.index * length
+    const ox = height * sunX,
+      od = height * sunD
+    // Overlap neighbours by a few texels so two filtered edges never leave a lit line between them.
+    const l = Math.hypot(x1 - x0, d1 - d0) || 1,
+      ex = ((x1 - x0) / l) * overlap,
+      ed = ((d1 - d0) / l) * overlap
+    x0 -= ex
+    d0 -= ed
+    x1 += ex
+    d1 += ed
+    quad(slot.layers[0], x0, d0 - o, x1, d1 - o, x1 + ox, d1 - o + od, x0 + ox, d0 - o + od, 0)
   }
   // Extrude the actual left-hand shop fronts onto the receiver. Gaps admit full sun.
   function roof(x: number, d: number, span: number, height: number) {
-    if (active < 0 || x >= 0) return
+    if (x >= 0) return
+    wall(x, d, x, d + span, Math.ceil(height / 4) * 4)
+  }
+  /** A building across the path at d, from x0 to x1. */
+  function across(x0: number, x1: number, d: number, height: number) {
+    wall(x0, d, x1, d, height)
+  }
+  /** Soft shade of a tree crown of radius r at height y. */
+  function canopy(x: number, d: number, y: number, r: number) {
+    if (active < 0) return
     const slot = slots[active]
-    const a = d - slot.index * length
-    const y = Math.ceil(height / 4) * 4
-    const b = a + y * mood.sun.z / mood.sun.y
-    const right = x - y * mood.sun.x / mood.sun.y
-    const v = slot.vertices
-    v.setXYZ(slot.count++, x, a, 0)
-    v.setXYZ(slot.count++, x, a + span, 0)
-    v.setXYZ(slot.count++, right, b, 0)
-    v.setXYZ(slot.count++, right, b, 0)
-    v.setXYZ(slot.count++, x, a + span, 0)
-    v.setXYZ(slot.count++, right, b + span, 0)
+    const cx = x + y * sunX,
+      rx = r * 2.6
+    // Only crowns whose shade can reach the path are drawn.
+    if (Math.abs(cx) - rx > 6) return
+    blob(slot.layers[0], cx, d - slot.index * length + y * sunD, rx, r * 3.2, 0.12, 1)
+  }
+  /** Warm lamp pool on the floor below a lamp (tunnel tiles). */
+  function pool(x: number, d: number, r: number) {
+    if (active < 0) return
+    const slot = slots[active]
+    blob(slot.layers[2], x, d - slot.index * length, r, r * 1.2, lamp, dark)
   }
   let warmed = false
   let dead = false
@@ -85,9 +211,13 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     if (pending < 0) return
     const start = debug.on ? performance.now() : 0
     const slot = slots[pending]
-    for (let i = 0; i < 3; i++) slots[i].mesh.visible = i === pending
-    slot.vertices.needsUpdate = true
-    slot.mesh.geometry.setDrawRange(0, slot.count)
+    for (let i = 0; i < 3; i++)
+      for (const layer of slots[i].layers) {
+        layer.mesh.visible = i === pending && layer.count > 0
+        if (i !== pending) continue
+        layer.position.needsUpdate = layer.color.needsUpdate = true
+        layer.geometry.setDrawRange(0, layer.count)
+      }
     const previous = renderer.getRenderTarget()
     renderer.setRenderTarget(slot.target)
     renderer.render(bake, camera)
@@ -100,7 +230,11 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     weights.setComponent(pending, 0.125)
   }
   const attached = new WeakSet<T.Material>()
-  function attach(m: T.Material, kind: 'actor' | 'wall' | 'road' | 'paving') {
+  /**
+   * actor: direct sun and, in the tunnel, all light follow the tile at each vertex. wall: facades. road and
+   * paving: the street floors. place: any other surface of a place (floor or wall from its own slope).
+   */
+  function attach(m: T.Material, kind: 'actor' | 'wall' | 'road' | 'paving' | 'place') {
     if (attached.has(m)) return
     attached.add(m)
     const setup = m.onBeforeCompile.bind(m)
@@ -111,34 +245,56 @@ export function streetTiles(renderer: T.WebGLRenderer) {
       Object.assign(s.uniforms, uniforms)
       const project = '#include <project_vertex>'
       if (kind === 'actor') {
-        s.vertexShader = lookup + 'varying float sunAccess;\n' + s.vertexShader.replace(project, project + `
+        s.vertexShader = lookup + 'varying float sunAccess; varying vec3 tileTint;\n' + s.vertexShader.replace(project, project + `
           vec4 foot=vec4(transformed,1.);
           #ifdef USE_INSTANCING
             foot=instanceMatrix*foot;
           #endif
-          vec3 tile=streetLight((modelMatrix*foot).xz);
-          sunAccess=mix(1.,tile.x,tile.y);`)
+          vec3 at=(modelMatrix*foot).xyz;
+          vec4 tile=streetLight(at.xzy);
+          float lit=tile.w>.5 ? smoothstep(.6,1.,tile.x) : tile.x;
+          sunAccess=mix(1.,lit,tile.y);
+          tileTint=mix(vec3(1.),tile.w>.5 ? tunnelLight(tile.x)*1.35 : vec3(1.),tile.y);`)
         directShade(s)
+        const end = '#include <lights_fragment_end>'
+        s.fragmentShader = 'varying vec3 tileTint;\n' + s.fragmentShader.replace(end, end + `
+          reflectedLight.directDiffuse*=tileTint;
+          reflectedLight.directSpecular*=tileTint;
+          reflectedLight.indirectDiffuse*=tileTint;
+          reflectedLight.indirectSpecular*=tileTint;`)
         return
       }
-      const wall = kind === 'wall'
       const varying = 'varying highp vec3 streetPoint;\n'
       s.vertexShader = varying + s.vertexShader.replace(project, project + `
         vec3 wp=(modelMatrix*vec4(transformed,1.)).xyz;
         streetPoint=wp.xzy;`)
       const map = '#include <map_fragment>'
+      const facadeLight = `
+          float facing=tile.z>0. ? ${-mood.sun.x} : 0.;
+          float key=facing*${facadeKey}*mix(sun,1.,smoothstep(0.,5.,streetPoint.z));
+          diffuseColor.rgb*=${facadeFill}+key*vec3(1.,.745,.456);`
+      const own =
+        kind === 'wall'
+          ? facadeLight
+          : kind === 'place'
+            ? `
+          vec3 slope=cross(dFdx(streetPoint),dFdy(streetPoint));
+          if(abs(slope.z)>.7*length(slope)){
+            ${drySurface(false, true)}
+          } else {${facadeLight}
+          }`
+            : `
+          ${kind === 'paving' ? 'diffuseColor=original;' : ''}
+          ${drySurface(kind === 'paving', true)}`
       s.fragmentShader = varying + lookup + s.fragmentShader.replace(map, `
-        vec3 tile=streetLight(streetPoint.xy);
+        vec4 tile=streetLight(streetPoint);
         float sun=tile.x;
         vec4 original=diffuseColor;
         ${map}
         vec4 fallback=diffuseColor;
-        ${wall ? `
-          float facing=tile.z>0. ? ${-mood.sun.x} : 0.;
-          float key=facing*${facadeKey}*mix(sun,1.,smoothstep(0.,5.,streetPoint.z));
-          diffuseColor.rgb*=${facadeFill}+key*vec3(1.,.745,.456);` : `
-          ${kind === 'paving' ? 'diffuseColor=original;' : ''}
-          ${drySurface(kind === 'paving', true)}`}
+        if(tile.w>.5) diffuseColor.rgb*=tunnelLight(sun);
+        else {${own}
+        }
         diffuseColor=mix(fallback,diffuseColor,tile.y);`)
     }
     m.needsUpdate = true
@@ -147,29 +303,59 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     dead = true
     for (const slot of slots) {
       slot.target.dispose()
-      slot.mesh.geometry.dispose()
+      for (const layer of slot.layers) layer.geometry.dispose()
     }
-    ink.dispose()
+    for (const ink of inks) ink.dispose()
   }
-  return { section, roof, advance, warm, attach, dispose, weights }
+  return { section, roof, across, canopy, pool, advance, warm, attach, dispose, weights }
 }
 
-// Inverse of path.frame's quarter turn. Explicit samplers work on WebGL2 without dynamic indexing.
+/**
+ * World point (x, z, height) to tile light: x the light (sun share, or tunnel light), y the weight against the
+ * original look, z the local side, w 1 below street level in a tunnel. Inverse of path.frame, bend included.
+ * Explicit samplers work on WebGL2 without dynamic indexing.
+ */
 const lookup = `
 uniform vec3 tileWeight;
-${[0,1,2].map(i => `uniform vec4 tileBasis${i}; uniform sampler2D tileMap${i};`).join('\n')}
-vec3 streetLight(highp vec2 world){
-  ${[0,1,2].map(i => `{
+uniform vec3 tileMode;
+${[0, 1, 2].map((i) => `uniform vec4 tileBasis${i}; uniform vec4 tileBend${i}; uniform sampler2D tileMap${i};`).join('\n')}
+vec3 tunnelLight(float l){
+  return vec3(.04,.05,.08)+l*mix(vec3(1.75,1.2,.68),vec3(1.3,1.26,1.2),smoothstep(.62,.95,l));
+}
+vec4 streetLight(highp vec3 world){
+  vec4 own=vec4(1.,0.,0.,0.);
+  float spill=1.;
+  ${[0, 1, 2]
+    .map(
+      (i) => `{
     vec4 axis=tileBasis${i};
-    vec2 p=world-axis.xy;
+    vec4 bend=tileBend${i};
+    highp vec2 p=world.xy-axis.xy;
     float x=dot(p,vec2(axis.z,-axis.w));
     float d=-dot(p,axis.wz);
-    float edge=min(min(d,${length}.0-d),18.-abs(x));
-    if(tileWeight[${i}]>0. && edge>0.){
-      float sun=texture2D(tileMap${i},vec2(.5+x/36.,d/${length}.0)).r;
-      return vec3(sun,tileWeight[${i}]*smoothstep(0.,4.,edge),x);
+    if(bend.x!=0. && d>bend.z){
+      vec2 rel=vec2(x-bend.x*bend.y,d-bend.z);
+      float a=atan(rel.y,-bend.x*rel.x);
+      if(a<bend.w/bend.y){
+        x=bend.x*(bend.y-length(rel));
+        d=bend.z+bend.y*a;
+      } else {
+        float side=x;
+        x=bend.x*(bend.z+bend.y-d);
+        d=bend.z+bend.w+bend.x*side-bend.y;
+      }
     }
-  }`).join('\n')}
-  return vec3(1.,0.,0.);
+    if(tileWeight[${i}]>0. && abs(x)<${half}. && d>-${margin}. && d<${length}.){
+      bool bored=tileMode[${i}]>.5 && d>=0. && abs(x)<${(bore + 0.05).toFixed(2)} && world.z<-.05;
+      float u=tileMode[${i}]>.5 && !bored && d>=0. ? (x<0. ? -1. : 1.)*max(abs(x),${(bore + 0.6).toFixed(2)}) : x;
+      float l=texture2D(tileMap${i},vec2(.5+u/${2 * half}.,(d+${margin}.)/${length + margin}.)).r;
+      if(d>=0.) own=vec4(l,tileWeight[${i}]*smoothstep(0.,4.,${half}.-abs(x)),x,bored ? 1. : 0.);
+      else spill=min(spill,mix(1.,l,tileWeight[${i}]));
+    }
+  }`,
+    )
+    .join('\n')}
+  if(own.w<.5) own.x=min(own.x,spill);
+  return own;
 }
 `

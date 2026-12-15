@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import * as T from 'three'
-import { streetTiles } from '../src/visual/tiles'
+import { margin, streetTiles, tileLights } from '../src/visual/tiles'
+import { segments } from '../src/routes'
 import { streetFor } from '../src/visual/tiers'
 
 function fixture() {
@@ -52,12 +53,52 @@ it('leaves cold, deferred and unsupported sections at original light', async () 
   expect(tiles.weights.y).toBe(0)
   tiles.advance(0, false)
   expect(tiles.weights.y).toBeGreaterThan(0)
-  for (const kind of ['turn', 'courtyard', 'underpass', 'park']) {
-    tiles.section(1, kind, 0, -108, 0)
-    tiles.advance(1, false)
-    expect(tiles.weights.y).toBe(0)
-  }
+  tiles.section(1, 'plaza', 0, -108, 0)
+  tiles.advance(1, false)
+  expect(tiles.weights.y).toBe(0)
   expect(render).toHaveBeenCalledTimes(2)
+  tiles.dispose()
+})
+
+it('lights every route type of every set, each through its registry entry', async () => {
+  for (const type of segments.all()) expect(tileLights.all().some((t) => t.id === type.id)).toBe(true)
+  const { tiles, render, warm } = fixture()
+  await warm()
+  for (const [i, kind] of ['turn', 'courtyard', 'park', 'underpass'].entries()) {
+    tiles.section(i, kind, 0, -108 * i, 0, kind === 'turn' ? 1 : 0)
+    tiles.advance(i, false)
+    expect(render).toHaveBeenCalledTimes(i + 1)
+    tiles.advance(i, false)
+    expect(tiles.weights.getComponent(i % 3)).toBeGreaterThan(0)
+  }
+  tiles.dispose()
+})
+
+it('bakes the tunnel base and lamp light over the margin before the section, and soft crown shade near the path only', async () => {
+  const { tiles, render, warm } = fixture()
+  await warm()
+  const drawn = () => {
+    const [bake, camera] = render.mock.calls[render.mock.calls.length - 1] as [T.Scene, T.OrthographicCamera]
+    return { camera, layers: bake.children.filter((m) => m.visible).map((m) => (m as T.Mesh).geometry.drawRange.count) }
+  }
+  tiles.section(0, 'underpass', 0, 0, 0)
+  tiles.pool(0, 20, 3)
+  tiles.advance(0, false)
+  const tunnel = drawn()
+  // Base and light layers drawn; the bake also covers the end of the section before.
+  expect(tunnel.layers.length).toBe(2)
+  expect(tunnel.camera.bottom).toBe(-margin)
+  tiles.section(1, 'park', 0, -108, 0)
+  tiles.canopy(-7, 108 + 15, 4.1, 1.4)
+  tiles.advance(1, false)
+  const near = drawn().layers[0]
+  expect(near).toBeGreaterThan(0)
+  // A crown whose shade cannot reach the path is not drawn.
+  tiles.section(2, 'park', 0, -216, 0)
+  tiles.canopy(-7, 216 + 15, 4.1, 1.4)
+  tiles.canopy(30, 216 + 15, 4.1, 1.4)
+  tiles.advance(1, false)
+  expect(drawn().layers).toEqual([near])
   tiles.dispose()
 })
 
