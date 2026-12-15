@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import * as T from 'three'
-import { day, dayKeys, dayLook, floor, lookAt, newLook, readability, runDay, startSpread, sunset, weathers } from '../src/visual/daytime'
+import { day, dayKeys, dayLook, dayQuery, floor, lookAt, newLook, readability, runDay, startSpread, sunset, weathers } from '../src/visual/daytime'
 import { streetTiles } from '../src/visual/tiles'
 
 const parts = (l: ReturnType<typeof newLook>) => [...l.sun.toArray(), ...l.fill.toArray(), ...l.sky.toArray(), ...l.fog.toArray(), l.far, l.lamp]
@@ -98,4 +98,11 @@ it('bakes the lamp pools of sun tiles after sunset, again in place without a fad
   expect(render.mock.calls.length).toBe(before + 1)
   day.night = false
   tiles.dispose()
+})
+
+it('reads the playtest clock and weather from the query: clamped minute, known weather only', () => {
+  expect(dayQuery('?debug&minute=28&weather=haze')).toEqual({ minute: 28, weather: 'haze' })
+  expect(dayQuery('?debug&minute=99&weather=snow')).toEqual({ minute: 30, weather: null })
+  expect(dayQuery('?debug&minute=x')).toEqual({ minute: null, weather: null })
+  expect(dayQuery('?debug')).toEqual({ minute: null, weather: null })
 })

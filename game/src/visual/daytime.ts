@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Registry } from '../registry'
 import { sample } from '../routes'
 import { config } from '../config'
+import { debug } from '../debug'
 
 /**
  * Time of day and weather, by light only. A view-layer function of the route seed and the run tick: the simulation
@@ -68,6 +69,25 @@ export const weathers = new Registry<Weather>()
 weathers.register({ id: 'clear', weight: 2, sun: [1, 1, 1], fill: [1, 1, 1], grey: 0, sky: 1, far: 1 })
 weathers.register({ id: 'overcast', weight: 1, sun: [0.34, 0.35, 0.38], fill: [1.08, 1.1, 1.14], grey: 0.75, sky: 0.86, far: 0.8 })
 weathers.register({ id: 'haze', weight: 1, sun: [0.7, 0.66, 0.6], fill: [1.08, 1.06, 1.02], grey: 0.45, sky: 1.04, far: 0.74 })
+
+/**
+ * Owner playtest on a phone: with `?debug`, `&minute=28` fixes the day clock and `&weather=haze` the weather
+ * (0 to 30 minutes; an unknown weather id is ignored). Returns what the query asks for.
+ */
+export function dayQuery(search: string): { minute: number | null; weather: string | null } {
+  const q = new URLSearchParams(search)
+  const m = q.has('minute') ? Number(q.get('minute')) : NaN
+  const w = q.get('weather')
+  return {
+    minute: Number.isFinite(m) ? Math.min(30, Math.max(0, m)) : null,
+    weather: w !== null && weathers.all().some((x) => x.id === w) ? w : null,
+  }
+}
+if (debug.on) {
+  const asked = dayQuery(location.search)
+  debug.minute = asked.minute
+  debug.weather = asked.weather
+}
 
 /** Latest clock start of a run (minutes): short runs differ too. */
 export const startSpread = 6

@@ -39,3 +39,5 @@ Readability floor (tested on the table every half minute for every weather, `tes
 Per tier: lite gets sun and fill colour on its lights, fog colour and distance, a tint of the flat street surfaces and a dark overlay of the page sky (no pools). Medium and max get the same plus sky dome and skyline tint, floors and facades by the tile uniforms, reflections of heroes and vehicles by the fill, and lamp pools on street, pavement, turn and crossing tiles. Underground halls keep their own light; the daylight at their stairs follows the fill.
 
 Not decided here (owner): whether night should be darker or lighter on the phone, the share of each weather, and whether lamp lenses and facade windows should glow (not done: no cheap hook without a new program or texture).
+
+Owner playtest on a phone: open the preview with `?debug&minute=28` for night, `?debug&minute=18&weather=haze` for a hazy dusk (weather: `clear`, `overcast`, `haze`). Without `minute` the run's own clock runs.
