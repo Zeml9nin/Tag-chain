@@ -136,6 +136,10 @@ export function hud(bus: Bus, role: Role) {
   bus.on('help', (grandma) =>
     notify(role === 'runner' ? (grandma ? s.grandma : s.woman) : grandma ? s.grandmaBlocks : s.womanBlocks),
   )
+  // Rules 6: a person stopped the chaser: an obstacle for him, the city's help for the runner.
+  bus.on('stopped', (grandma) =>
+    notify(role === 'chaser' ? (grandma ? s.grandmaBlocks : s.womanBlocks) : grandma ? s.grandma : s.woman),
+  )
   bus.on('distanceChanged', (e) => {
     time.textContent = [Math.floor(e.tick / c.hz / 60), Math.floor(e.tick / c.hz) % 60]
       .map((n) => String(n).padStart(2, '0'))

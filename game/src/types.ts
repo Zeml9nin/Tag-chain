@@ -26,6 +26,8 @@ export interface Events {
   nearMiss: Role
   bribe: number
   help: boolean
+  /** Rules 6: a grandmother (true) or a woman (false) stopped the chaser. Sent by the run loop, not the simulation. */
+  stopped: boolean
   distanceChanged: {
     gap: number
     previous: number
@@ -45,6 +47,7 @@ export class Bus {
     nearMiss: new Set(),
     bribe: new Set(),
     help: new Set(),
+    stopped: new Set(),
     distanceChanged: new Set(),
     caught: new Set(),
     runEnded: new Set(),

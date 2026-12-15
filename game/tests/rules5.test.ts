@@ -31,11 +31,11 @@ function pass(item: Item, route: Route, role: Role, tick: number) {
   return { hit: a.hit, near }
 }
 
-it('city-5 is the current set: city-4 law plus rules 5, the old sets keep their rules', () => {
-  expect(current).toBe('city-5')
+it('city-5 keeps city-4 law plus rules 5, the old sets keep their rules; new runs use city-6', () => {
+  expect(current).toBe('city-6')
   expect(sets.get('city-5')).toMatchObject({ rules: 5, ambush: 0.3, weights: sets.get('city-4').weights })
   expect([1, 2, 3, 4].map((n) => sets.get('city-' + n).rules ?? 1)).toEqual([1, 1, 3, 4])
-  expect(scriptedRecordings().every((r) => r.setId === 'city-5')).toBe(true)
+  expect(scriptedRecordings().every((r) => r.setId === 'city-6')).toBe(true)
 })
 
 it('an officer slows only the runner on rules 5, both roles on rules 4; vehicles still hit both', () => {
@@ -198,7 +198,7 @@ it('a rules 5 pair replays from inputs alone to the same result, autopilot part 
   for (const seed of [3, 56, 8]) {
     // A local chaser (steering bot) against a scripted runner whose inputs end before the catch.
     const runner = scriptedRecordings().find((r) => r.role === 'runner')!
-    const them = { ...runner, seed, inputs: runner.inputs.filter(([t]) => t < 600), durationTicks: 600 }
+    const them = { ...runner, seed, setId: 'city-5', inputs: runner.inputs.filter(([t]) => t < 600), durationTicks: 600 }
     const route = new Route(seed, 'city-5')
     const local = create('chaser', them)
     const follow = opponent(them, route)

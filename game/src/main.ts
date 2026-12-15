@@ -196,6 +196,11 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
     )
     state = next.state
     for (const dispatch of next.events) dispatch(bus.emit.bind(bus))
+    // Rules 6: a grandmother or woman who stops the chaser is announced to both roles (read from the state).
+    if (items.rules >= 6 && state.chaser.hit === c.hitTicks)
+      for (const s of items.slots)
+        for (const item of s.items)
+          if (item.against && item.z === state.chaser.lastZ) bus.emit('stopped', item.obstacle.id === 'scarf' || item.obstacle.id === 'beret')
     if (state.result) {
       detach()
       recording.durationTicks = state.tick

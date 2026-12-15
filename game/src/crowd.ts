@@ -4,7 +4,7 @@ import {skull,faceMaterial} from './skins/anatomy'
 import * as T from 'three'
 import { content } from './content'
 import { config as c } from './config'
-import { pose, type Item } from './world'
+import { pose, cars, flow, type Item } from './world'
 import type { Obstacle } from './registry'
 
 import {batch,atlasMaterial,bundleGeometry,looks,type Cell} from './skins/cast'
@@ -254,6 +254,18 @@ export function crossX(item: Item, tick: number, lane: number) {
   if (xs > k) x = k * lane + ((xs - k) / (134 / 36 - k)) * (far - k * lane)
   return x * (item.dir ?? 1)
 }
+/**
+ * Rules 6: x of a carriageway car at lane position u (see `cars` in world.ts): exactly where the simulation has
+ * it inside the lanes, `flow.approach` times faster along its road outside them.
+ */
+export function flowX(item: Item, u: number, lane: number) {
+  const a = Math.abs(u)
+  const x = a <= 1.5 ? u * lane : Math.sign(u) * (1.5 * lane + (a - 1.5) * flow.approach * lane)
+  return x * item.flow!.dir
+}
+/** Lane position at which a rules 6 car is 40 m along its road, out of view. */
+export const flowReach = (lane: number) => 1.5 + (40 - 1.5 * lane) / (flow.approach * lane)
+const flowCars = new Float64Array(12)
 /** Van position across the path (centre x) and door opening share, from the seeded ticks alone. */
 export function vanState(v: Van, tick: number) {
   if (tick < v.roll) return
@@ -355,9 +367,21 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
     for (let j = 0; j < items.length; j++) {
       const item = items[j],
         dz = item.z - z
-      if (dz < -7 || dz > (item.traffic !== undefined ? 80 : reach)) continue
-      const { lane, lean, slide, age, open } = pose(item, tick)
+      if (dz < -7 || dz > (item.vehicle ? 80 : reach)) continue
       const w = width(route, item.z)
+      if (item.flow) {
+        // Rules 6: every car of this carriageway in view, the one in the lanes exactly where it collides.
+        const dir = item.flow.dir
+        for (let k = 0, n = cars(item, tick, flowCars, flowReach(w)); k < n; k++) {
+          const cx = flowX(item, flowCars[2 * k], w)
+          const at = path(cx, item.z)
+          if (Math.abs(cx) < 40 && Math.hypot(eye.x - at.x, eye.z - at.z) > nearEye)
+            if (fleet) fleet.car(at, lift(item.z), -dir * Math.PI / 2, cx * dir, route.seed, Math.round(item.z * 100) + flowCars[2 * k + 1], true)
+            else car(cx, -item.z, false, item.obstacle.color, dir)
+        }
+        continue
+      }
+      const { lane, lean, slide, age, open } = pose(item, tick)
       const x = (lane + slide) * w
       if (item.vehicle || item.obstacle.id === 'car') {
         // Cross traffic drives along its road, sideways to the path; a parked car stands along the path.
@@ -432,7 +456,10 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         for (const zc of crossRoads(s)) {
           if (zc - z < -8 || zc - z > 80) continue
           const carItem = s.items.find((a) => a.vehicle && a.z === zc)
-          const go = !carItem || pose(carItem, tick).open
+          let go = !carItem || pose(carItem, tick).open
+          // Rules 6: red while a car of either carriageway is in the lanes or due in them within `flow.warn`.
+          for (const a of s.items)
+            if (a.flow && a.road === zc && (!pose(a, tick).open || !pose(a, tick + flow.warn).open)) go = false
           for (const e of [-1, 1]) {
             const d = zc - crossHalf - 0.9 - 0.17
             add(e * 6.0, 3.22, -d, 0.2, 0.2, 0.03, go ? 0x3a1010 : 0xff3527)
