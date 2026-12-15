@@ -18,6 +18,9 @@
 // With "crowd" as the third argument it captures the near street crowd on a phone (chaser run, every tier given):
 // files <outDir>/<tier>-<name>.jpg for each [name, distance, tick, angle] of the default plan below or of a JSON
 // list given as the fourth argument; it waits for the warmed crowd batch and the heroes before the first capture.
+// With "rules6" as the third argument only the gameplay v6 set is captured on a phone, into <outDir> (files
+// <tier>-*.jpg): a rules 6 crossing with a car from each side in the lanes at once, and a grandmother or woman
+// warning and then standing in the chaser's lane ahead of him (and the same person seen by the runner).
 // With "load" as the third argument it captures the triangle load ladder (?lookdev&load=, see the block below).
 // With "scenery" as the third argument it captures the scenery props on a phone (files <outDir>/<tier>-*.jpg): a
 // crossing with its corners from the pavement and from the zebra, the park entrance and the pavement's shop fronts,
@@ -56,6 +59,7 @@ const polish = process.argv[4] === 'polish'
 const lookdev = process.argv[4] === 'lookdev'
 const rules5 = process.argv[4] === 'rules5'
 const sceneryShots = process.argv[4] === 'scenery'
+const rules6 = process.argv[4] === 'rules6'
 const { chromium } = createRequire(import.meta.url)('playwright')
 mkdirSync(out, { recursive: true })
 
@@ -185,7 +189,8 @@ for (const tier of polish ? tiers : []) {
   await page.close()
 }
 for (const tier of rules5 ? tiers : []) await ending(tier)
-for (const tier of polish || rules5 ? [] : tiers)
+for (const tier of rules6 ? tiers : []) await sixth(tier)
+for (const tier of polish || rules5 || rules6 ? [] : tiers)
   for (const role of ['runner', 'chaser']) {
     if (role === 'chaser' && tier !== 'medium') continue
     if (street) {
@@ -553,4 +558,79 @@ async function ending(tier) {
   await page.waitForTimeout(400)
   await shot(page, 'ending-2-result')
   await page.close()
+}
+
+/** Gameplay v6 captures for one tier (see the usage line). */
+async function sixth(tier) {
+  for (const role of ['chaser', 'runner']) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'uk-UA' })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+    await page.evaluate((role) => document.querySelector('#' + role).click(), role)
+    await page.waitForSelector('aside')
+    await page.waitForFunction(() => window.tagChain.route && window.tagChain.stats.tick > 0)
+    await page.evaluate(() => (window.tagChain.paused = true))
+    const shot = async (name, options) => {
+      await page.evaluate(async (opts) => {
+        Object.assign(window.tagChain, { angle: 0, tick: null }, opts)
+        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+      }, options)
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 82 })
+      console.log(tier + '-' + name)
+    }
+    // From the run's route (rebuilt here from its seed and set): the first cross road without a van with a car of
+    // each carriageway in different lanes at one tick (by the simulation's pose), and the first person against the
+    // chaser past the first 20 s.
+    const { seed, set } = await page.evaluate(() => ({ seed: window.tagChain.route.seed, set: window.tagChain.route.set }))
+    const plan = await witnesses(seed, set)
+    if (!plan.cross || !plan.person) throw Error('Missing rules 6 witnesses on ' + set)
+    if (role === 'chaser') {
+      console.log('crossing', JSON.stringify(plan.cross))
+      await shot('crossing-both-sides', { distance: plan.cross.road - 16, tick: plan.cross.tick })
+      await shot('crossing-both-sides-approach', { distance: plan.cross.road - 16, tick: plan.cross.tick - 25 })
+      // Turned towards the cross road: the cars coming along it before they reach the lanes.
+      await shot('crossing-cross-road', { distance: plan.cross.road - 8, tick: plan.cross.tick - 70, angle: 1.1 })
+    }
+    const p = plan.person
+    console.log(role, 'person', JSON.stringify(p))
+    const d = role === 'chaser' ? p.z - 9 : p.z - 14
+    await shot(role + '-person-1-warning', { distance: d, tick: p.tick - 12 })
+    await shot(role + '-person-2-stepped-in', { distance: d, tick: p.tick + 30 })
+    if (role === 'chaser') await shot(role + '-person-3-in-his-lane', { distance: p.z - 4, tick: p.centre })
+    await page.close()
+  }
+}
+
+/** Rules 6 capture witnesses of a route, from the sources (the same modules the build ships). */
+async function witnesses(seed, set) {
+  const { createServer } = await import('vite')
+  const vite = await createServer({ root: join(here, '..'), optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'warn' })
+  try {
+    const { Route, length } = await vite.ssrLoadModule('/src/routes.ts')
+    const { pose } = await vite.ssrLoadModule('/src/world.ts')
+    const r = new Route(seed, set)
+    if (r.rules < 6) throw Error('not a rules 6 route: ' + set)
+    let cross, person
+    for (let i = 2; i < 200 && !(cross && person); i++) {
+      r.focus(i * length)
+      const s = r.at(i)
+      const a = s.items.find((x) => x.against === 'chaser' && x.z > 230)
+      // centre: a tick when she stands in the middle lane, the chaser's lane in the captures.
+      if (!person && a) person = { z: a.z, tick: a.moves[0].tick, centre: a.moves.find((m) => m.lane === 0).tick + 15, look: a.obstacle.id }
+      if (cross || s.van) continue
+      const pair = s.items.filter((x) => x.flow)
+      if (pair.length < 2) continue
+      const road = pair[0].road,
+        both = pair.filter((x) => x.road === road)
+      const start = Math.round((road / 11) * 60)
+      for (let t = start; t < start + 6000 && !cross; t++) {
+        const [p, q] = both.map((x) => pose(x, t))
+        if (!p.open && !q.open && p.lane !== q.lane && Math.abs(p.slide) < 0.2 && Math.abs(q.slide) < 0.2) cross = { road, tick: t, lanes: [p.lane, q.lane] }
+      }
+    }
+    return { cross, person }
+  } finally {
+    await vite.close()
+  }
 }

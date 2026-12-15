@@ -44,7 +44,10 @@ export interface RouteSet {
   rules?: number
   /** Rules 4: chance that an eligible turn or crossing section holds a van ambush (see `Route.van`). */
   ambush?: number
-  /** Rules 5: chance that a section holds a grandmother who steps into the chaser's way (see `granny`). */
+  /**
+   * Rules 5: chance that a section holds a grandmother who steps into the chaser's way (see `granny`).
+   * Rules 6: chance per gap between two officer rows that a grandmother or a woman steps into the chaser's way.
+   */
   granny?: number
 }
 /** Versioned distribution. A set's order, weights and generation law must stay fixed. */
@@ -63,8 +66,14 @@ sets.register({ id: 'city-4', weights: c.route.weights3, rules: 4, ambush: 0.3 }
  * of the set and frozen with it.
  */
 sets.register({ id: 'city-5', weights: c.route.weights3, rules: 5, ambush: 0.3, granny: 0.34 })
+/**
+ * city-6: the city-5 law plus rules 6. Each crossing's cross road has two carriageways, one per direction, each
+ * with its own seeded irregular traffic (see `flow` in world.ts); grandmothers and women step into the chaser's
+ * way in any gap between two officer rows (chance per gap, frozen with the set).
+ */
+sets.register({ id: 'city-6', weights: c.route.weights3, rules: 6, ambush: 0.3, granny: 0.6 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
-export const current = 'city-5'
+export const current = 'city-6'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
 export const granny = {
   /** Never where the chaser can be within the first 10 s of a run. */
@@ -73,7 +82,14 @@ export const granny = {
   lead: Math.round(1.2 * c.hz),
   /** Distance kept from every bundle. */
   cash: 6,
+  /** Rules 6: looks of the people who step out against the chaser (grandmothers, then women). */
+  looks: ['scarf', 'beret', 'trench', 'puffer'],
 }
+/** Rules 6: carriageway centres from the cross road's centre (near: left to right, far: right to left). */
+export const carriageways = [
+  { at: -2, dir: 1 },
+  { at: 2, dir: -1 },
+]
 /** Van ambush timings, ticks relative to the nominal runner arrival at the van, and placement in metres. */
 export const ambush = {
   /** The van starts rolling out of the side street. */
@@ -182,6 +198,20 @@ function populate(seed: number, index: number, section: Section, rules: number, 
       item.strike = arrival - Math.round((21 * c.hz) / c.speed.runner)
       item.helper = content.obstacles.get(['scarf', 'beret', 'trench', 'puffer'][Math.floor(rand(3) * 4)])
     }
+    // Rules 6: one item per carriageway, each with its own irregular seeded schedule.
+    if (car && rules >= 6) {
+      for (const [n, { at, dir }] of carriageways.entries())
+        items.push({
+          z: z + at,
+          lane: 0,
+          vehicle: true,
+          obstacle: item.obstacle,
+          moves: [],
+          flow: { key: Math.floor(rand(90 + n) * 0x7fffffff), dir },
+          road: z,
+        })
+      continue
+    }
     // Start schedules shortly before the earliest possible arrival. Later motion is periodic.
     if (car) {
       item.traffic = arrival - Math.floor(rand(8) * 210)
@@ -203,7 +233,12 @@ function populate(seed: number, index: number, section: Section, rules: number, 
     }
     items.push(item)
   }
-  if (rules >= 5 && random(500) < chance) grandmother(random, start, rows, items)
+  if (rules >= 6)
+    for (let k = 1; k < rows; k++) {
+      if (random(1600 + k) < chance) grandmother(random, start + (k * length) / rows, items, 2000 + 100 * k, granny.looks)
+    }
+  else if (rules >= 5 && random(500) < chance)
+    grandmother(random, start + ((Math.floor(random(501) * (rows - 1)) + 1) * length) / rows, items, 500, ['scarf', 'beret'])
   if (van) stage(seed, index, items, van)
   items.sort((a, b) => a.z - b.z)
 }
@@ -212,22 +247,22 @@ function populate(seed: number, index: number, section: Section, rules: number, 
  * clear of bundles and of the first 10 s. She waits on the kerb, leans the usual warning time, steps into the
  * nearest lane 1.2 s before the chaser's earliest arrival and then sidesteps like an officer. Only the chaser collides with her.
  */
-function grandmother(random: (k: number) => number, start: number, rows: number, items: Item[]) {
-  const z = start + ((Math.floor(random(501) * (rows - 1)) + 1) * length) / rows
+function grandmother(random: (k: number) => number, z: number, items: Item[], salt: number, looks: string[]) {
+  const r = (k: number) => random(salt + k)
   if (z < granny.first || items.some((a) => Math.abs(a.z - z) < (a.obstacle.kind === 'cash' ? granny.cash : 3))) return
-  const side = random(502) < 0.5 ? -1 : 1
+  const side = r(2) < 0.5 ? -1 : 1
   const arrival = Math.round((z * c.hz) / c.route.chaseSpeed)
   // From the kerb she steps into the nearest lane (one lane, like every sidestep), then patrols.
   let lane = side
   const moves = [{ tick: Math.max(40, arrival - granny.lead), lane }]
-  for (let t = moves[0].tick + 60 + Math.floor(random(504) * 55), m = 0; t < arrival + 850; t += 60 + Math.floor(random(510 + m++) * 55)) {
-    lane = lane === 0 ? (random(530 + m) > 0.5 ? 1 : -1) : 0
+  for (let t = moves[0].tick + 60 + Math.floor(r(4) * 55), m = 0; t < arrival + 850; t += 60 + Math.floor(r(10 + m++) * 55)) {
+    lane = lane === 0 ? (r(30 + m) > 0.5 ? 1 : -1) : 0
     moves.push({ tick: t, lane })
   }
   items.push({
     z,
     lane: 2 * side,
-    obstacle: content.obstacles.get(random(505) < 0.5 ? 'scarf' : 'beret'),
+    obstacle: content.obstacles.get(looks[Math.floor(r(5) * looks.length)]),
     moves,
     repeat: arrival + 900,
     against: 'chaser',

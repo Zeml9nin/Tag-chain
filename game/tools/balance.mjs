@@ -8,6 +8,14 @@ const vite = await createServer({
   appType: 'custom',
 })
 try {
+  // `--roles [set ...]`: only the role balance (what slows each role, per 1,000 m), then exit.
+  const roles = process.argv.indexOf('--roles')
+  if (roles >= 0) {
+    const { current } = await vite.ssrLoadModule('/src/routes.ts')
+    const list = process.argv.slice(roles + 1).filter((a) => !a.startsWith('-'))
+    for (const set of list.length ? list : [current]) console.log(await roleBalance(vite, set))
+    process.exit(0)
+  }
   const { actor, advance, course } = await vite.ssrLoadModule('/src/simulation.ts')
   const { steer, autopilot } = await vite.ssrLoadModule('/src/bot.ts')
   const { classic: c } = await vite.ssrLoadModule('/src/world.ts')
@@ -155,4 +163,78 @@ try {
   })
 } finally {
   await vite.close()
+}
+
+/**
+ * Role balance of a route set over 200 seeds. Exposure: blocking encounters a role meets per 1,000 m at its
+ * nominal pace (the row stands in a lane on arrival). Matched skill: both roles steer and skip the same seeded
+ * share of rows (6 % and 20 %); hits and time lost (penalty / speed) per 1,000 m, catch share within 5 minutes.
+ */
+async function roleBalance(vite, set) {
+  const { Route, length, sample } = await vite.ssrLoadModule('/src/routes.ts')
+  const { initial, step, blocks } = await vite.ssrLoadModule('/src/simulation.ts')
+  const { steer } = await vite.ssrLoadModule('/src/bot.ts')
+  const { pose } = await vite.ssrLoadModule('/src/world.ts')
+  const { config: c } = await vite.ssrLoadModule('/src/config.ts')
+  const seeds = 200,
+    sections = 28
+  const exposure = { runner: {}, chaser: {} }
+  for (let seed = 0; seed < seeds; seed++) {
+    const route = new Route(seed, set)
+    for (let i = 0; i < sections; i++) {
+      route.focus(i * length)
+      for (const item of route.at(i).items) {
+        if (item.obstacle.kind === 'cash') continue
+        for (const role of ['runner', 'chaser']) {
+          if (!blocks(item, role, route.rules)) continue
+          const tick = Math.round(role === 'runner' ? ((item.z - c.lead) * c.hz) / c.speed.runner : (item.z * c.hz) / c.route.chaseSpeed)
+          const p = pose(item, tick)
+          if (p.open || Math.abs(p.lane) > 1) continue
+          const kind = item.vehicle ? 'car' : item.against ? 'pedestrian' : item.obstacle.id === 'car' ? 'parked' : 'officer'
+          exposure[role][kind] = (exposure[role][kind] ?? 0) + 1
+        }
+      }
+    }
+  }
+  const km = (seeds * sections * length) / 1000
+  const per = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, +(v / km).toFixed(1)]))
+  const total = (o) => +(Object.values(o).reduce((a, b) => a + b, 0) / km).toFixed(1)
+  const out = { set, exposurePer1000m: { runner: per(exposure.runner), chaser: per(exposure.chaser), runnerTotal: total(exposure.runner), chaserTotal: total(exposure.chaser) } }
+  for (const miss of [0.06, 0.2]) {
+    const hits = { runner: 0, chaser: 0 },
+      metres = { runner: 0, chaser: 0 },
+      times = []
+    let caught = 0
+    for (let seed = 0; seed < seeds; seed++) {
+      const route = new Route(seed, set)
+      let s = initial()
+      const skip = (a, salt) => {
+        const row = route.ahead(a.z, a.lastZ)
+        return row && sample(seed, Math.floor(row.z), salt) < miss
+      }
+      while (!s.result && s.tick < 300 * c.hz) {
+        const runner = skip(s.runner, 42) ? [] : steer(s.runner, 'runner', route, s.tick + 1)
+        const chaser = skip(s.chaser, 43) ? [] : steer(s.chaser, 'chaser', route, s.tick + 1)
+        s = step(s, route, { runner, chaser }).state
+        if (s.runner.hit === c.hitTicks) hits.runner++
+        if (s.chaser.hit === c.hitTicks) hits.chaser++
+      }
+      metres.runner += s.runner.z - c.lead
+      metres.chaser += Math.max(1, s.chaser.z)
+      if (s.result === 'chaser') {
+        caught++
+        times.push(s.tick / c.hz)
+      }
+    }
+    times.sort((a, b) => a - b)
+    const rate = (role) => +((hits[role] * 1000) / metres[role]).toFixed(2)
+    const speed = { runner: c.speed.runner, chaser: c.route.chaseSpeed }
+    out['miss' + miss * 100] = {
+      hitsPer1000m: { runner: rate('runner'), chaser: rate('chaser') },
+      secondsLostPer1000m: Object.fromEntries(['runner', 'chaser'].map((r) => [r, +((rate(r) * c.penalty) / speed[r]).toFixed(2)])),
+      caughtWithin300s: +(caught / seeds).toFixed(3),
+      catchSeconds: times.length ? { p25: +times[times.length >> 2].toFixed(1), median: +times[times.length >> 1].toFixed(1), p75: +times[(times.length * 3) >> 2].toFixed(1) } : null,
+    }
+  }
+  return out
 }

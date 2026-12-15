@@ -164,9 +164,13 @@ export function render(
     built.update(0, 0, time, camera)
     draw()
   }
-  function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number) {
+  /** sub: share of the next simulation tick already elapsed (0..1), used by moving cars only. */
+  function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub = 0) {
     angle = (debug.angle ?? angle) % (2 * Math.PI)
-    if (debug.tick !== null) state = { ...state, tick: debug.tick }
+    if (debug.tick !== null) {
+      state = { ...state, tick: debug.tick }
+      sub = 0
+    }
     const player = state[role],
       z = debug.distance ?? player.z
     route.focus(z)
@@ -212,7 +216,7 @@ export function render(
     camera.position.set(eye.x, height, eye.z)
     camera.lookAt(aim.x, ground(route, ahead) + 1.03, aim.z)
     // Bundles are the runner's: they leave the street when the runner passes them, never at the chaser.
-    cast(z, state.runner.lastZ, state.tick, eye, traffic, pedestrians, models.runner.root.position)
+    cast(z, state.runner.lastZ, state.tick, eye, traffic, pedestrians, models.runner.root.position, state.result ? 0 : sub)
     debug.stats.section = route.typeAt(Math.floor(z / length)).id
     built.update(z, player.next, state.tick / config.hz, camera)
     draw()
@@ -303,7 +307,7 @@ export function render(
 }
 
 type Live = { title(time: number): void; frame: Frame; dispose(): void }
-type Frame = (state: ReturnType<typeof initial>, role: Role, angle: number, dt: number) => void
+type Frame = (state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub?: number) => void
 
 /**
  * The handle given to the caller. The result screen keeps the finished run's handle (its retry button closes over
@@ -315,7 +319,7 @@ function handle(canvas: HTMLCanvasElement, scene: Live) {
   return {
     canvas,
     title: (time: number) => live?.title(time),
-    frame: ((state, role, angle, dt) => live?.frame(state, role, angle, dt)) as Frame,
+    frame: ((state, role, angle, dt, sub) => live?.frame(state, role, angle, dt, sub)) as Frame,
     dispose() {
       const s = live
       live = null

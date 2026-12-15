@@ -20,7 +20,8 @@ export const pavementKerb = -3
 export const pavementRoad = [-6.2, -10.8]
 /** Cross roads of a crossing section (each car row and the van's stop) and a turn's van side street. */
 export function crossRoads(s: Section) {
-  const roads = s.items.filter((a) => a.vehicle).map((a) => a.z)
+  // Rules 6: two carriageway items share one cross road (`road`); the near one stands for it.
+  const roads = s.items.filter((a) => a.vehicle && (!a.flow || a.flow.dir === 1)).map((a) => a.road ?? a.z)
   if (s.van) roads.push(s.van.z)
   return roads.sort((a, b) => a - b)
 }
