@@ -53,7 +53,7 @@ it('released sets stay bit-identical: city-3, city-4 and city-5 routes and bot m
 }, 60000)
 
 it('city-6 routes and bot matches are deterministic: digest of the preview content (underground variants, stairs, van timing)', () => {
-  // city-6 is not released yet: this digest changes only with a deliberate change of its content, never by accident.
+  // city-6 is released (PR #36) and frozen: this digest must not change; new content goes into a new set.
   expect(digest('city-6')).toBe('61e64e85')
 }, 60000)
 
