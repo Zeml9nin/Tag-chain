@@ -49,10 +49,11 @@
 // With "metro" as the third argument it captures the city-8 metro run on a phone through the owner's playtest address
 // (?debug&set=city-8&metro: the set's own route, a seed whose descent comes a few seconds after the stage start, no
 // override): approach, escalator down, station, tunnel, escalator up and the exit (files <outDir>/<tier>-metro-*.jpg),
-// the station and the tunnel at minutes 0 and 28 with the mean luma of each capture, and the calls, triangles, live
+// the station and the tunnel at minutes 0 and 28 (not saved; mean luma and a hash of each capture printed), and the calls, triangles, live
 // textures and shader programs at five points of every metro section (entry to exit), with the peak per section.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -483,8 +484,11 @@ if (process.argv[4] === 'metro') {
         const { section, calls, triangles, textures, programs } = window.tagChain.stats
         return { section, calls, triangles, textures, programs }
       }, { distance, tick: at(distance), minute, weather: 'clear', angle })
-      const shot = await page.screenshot({ path: join(out, tier + '-metro-' + name + '.jpg'), quality: 84 })
-      console.log(tier, name, JSON.stringify({ ...stats, luma: await luma(shot) }))
+      // The minute 0 and 28 views are not kept as files (the image gate refuses identical copies): their hash shows it.
+      const keep = !/-m\d\d$/.test(name)
+      const shot = await page.screenshot({ ...(keep ? { path: join(out, tier + '-metro-' + name + '.jpg') } : {}), quality: 84, type: 'jpeg' })
+      const hash = createHash('sha1').update(shot).digest('hex').slice(0, 12)
+      console.log(tier, name, JSON.stringify({ ...stats, luma: await luma(shot), hash }))
     }
     // Peak calls and triangles per metro section: entry, three middle points and exit, run camera.
     const peaks = await page.evaluate(async ({ S, n }) => {

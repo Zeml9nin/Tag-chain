@@ -2,7 +2,7 @@
 
 Goal (owner): "a long descent by escalator, a run through the station, then transfer tunnels, and back up to the street", recognisable on a phone within 2 seconds. Today every underground type is one section with stairs at both ends, and two of them never meet (`docs/rules6/decision.md`, "Why two halls never meet"). The metro needs several consecutive sections that stay down. It goes into a new set `city-8` (`rules: 8`); city-1 to city-7 stay bit-identical and `current` stays `city-7`.
 
-## Options (numbers: SwiftShader, phone 390 x 780, run camera, five points per section, `node tools/shots.mjs <out> <tiers> metro`)
+## Options (numbers: SwiftShader, phone 390 x 780, run camera, five points per section, `node tools/shots.mjs <out> <tiers> metro`, [shots.txt](shots.txt); medium from an earlier run of the same tool)
 
 | | Option | Max / medium / lite scene triangles (peak) | Calls max / medium / lite | New textures, materials | Files touched |
 |---|---|---:|---:|---:|---|
@@ -22,7 +22,7 @@ Base for comparison (73560d1, same tool, max): concourse exit 66,796, bent under
 
 ## Choice
 
-A: `game/src/routes.ts` (`metro`, `metroLaw`, `stages8`, `city-8`), `game/src/places.ts` (`ends`, `metroGround`, open ends only lerp to the street), `game/src/scenery.ts` (`metro`), `game/src/visual/tiles.ts` (daylight only down an end that reaches the street), `game/src/render.ts` (a closed hall's long view past the far plane takes the hall's tint), the strings, and the playtest hook `?debug&set=city-8[&stage=N][&metro]` (`debug.ts`, `trial.ts`, `main.ts`). Station and tunnel at minutes 0 and 28: same mean luma on lite, medium and max (captures `*-metro-station-m00/-m28`, `*-metro-tunnel-m00/-m28`).
+A: `game/src/routes.ts` (`metro`, `metroLaw`, `stages8`, `city-8`), `game/src/places.ts` (`ends`, `metroGround`, open ends only lerp to the street), `game/src/scenery.ts` (`metro`), `game/src/visual/tiles.ts` (daylight only down an end that reaches the street), `game/src/render.ts` (a closed hall's long view past the far plane takes the hall's tint), the strings, and the playtest hook `?debug&set=city-8[&stage=N][&metro]` (`debug.ts`, `trial.ts`, `main.ts`). Station and tunnel at minutes 0 and 28: byte-identical captures on lite and max (same hash, [shots.txt](shots.txt); the image gate refuses identical copies, so they are not kept as files), same mean luma on medium (earlier run of the same tool).
 
 Rejected: B, nothing in it reads as a metro and it reworks four builders of released content; C, too short to be "a long descent" and no tunnel.
 
