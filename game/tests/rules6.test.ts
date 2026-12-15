@@ -4,7 +4,7 @@ import { config as c } from '../src/config'
 import { pose, cars, entry, flow, type Item } from '../src/world'
 import { actor, advance, blocks, initial, step } from '../src/simulation'
 import { steer } from '../src/bot'
-import { flowX, flowReach } from '../src/crowd'
+import { flowX, flowReach, crossCars } from '../src/crowd'
 import { crossRoads } from '../src/scenery'
 import { width } from '../src/path'
 
@@ -249,4 +249,61 @@ it('rules 6 balance: the chaser meets at least 55 % as many blocking rows per 1,
   expect(before).toBeLessThan(0.2)
   expect(after).toBeGreaterThan(0.55)
   expect(after).toBeLessThan(0.85)
+}, 60000)
+
+it('drawn cars move smoothly: no speed jump above 0.002 m per tick between ticks (7.2 m/s²), at most 16 m/s, never backwards', () => {
+  // Speed in metres per tick of each drawn car (by its id), sampled every half tick (the renderer draws between ticks).
+  const check = (sample: (tick: number, out: Float64Array) => number, dir: number, from: number) => {
+    const out = new Float64Array(24)
+    const track = new Map<number, number[]>()
+    for (let h = 0; h < 2400; h++) {
+      const n = sample(from + h / 2, out)
+      for (let k = 0; k < n; k++) {
+        const xs = track.get(out[2 * k + 1]) ?? []
+        xs[h] = out[2 * k]
+        track.set(out[2 * k + 1], xs)
+      }
+    }
+    let worst = 0,
+      fastest = 0,
+      steps = 0
+    for (const xs of track.values())
+      for (let h = 2; h < xs.length; h++) {
+        if (xs[h] === undefined || xs[h - 1] === undefined || xs[h - 2] === undefined) continue
+        const v1 = 2 * (xs[h] - xs[h - 1]),
+          v0 = 2 * (xs[h - 1] - xs[h - 2])
+        expect(dir * v1).toBeGreaterThan(0)
+        worst = Math.max(worst, Math.abs(v1 - v0) * 2)
+        fastest = Math.max(fastest, Math.abs(v1))
+        steps++
+      }
+    expect(steps).toBeGreaterThan(1000)
+    return { worst, fastest }
+  }
+  let worst = 0,
+    fastest = 0,
+    roads = 0
+  for (const [set, seeds] of [['city-4', 20], ['city-6', 20]] as const)
+    for (let seed = 0; seed < seeds; seed++) {
+      const route = new Route(seed, set)
+      for (const { item } of rows(route, 30)) {
+        if (!item.vehicle) continue
+        const w = width(route, item.z),
+          from = Math.round(((item.z - c.lead) * c.hz) / c.speed.runner)
+        const r = item.flow
+          ? check((t, out) => {
+              const n = cars(item, t, out, flowReach(w))
+              for (let k = 0; k < n; k++) out[2 * k] = flowX(item, out[2 * k], w)
+              return n
+            }, item.flow.dir, from)
+          : check((t, out) => crossCars(item, t, w, out), item.dir ?? 1, from)
+        worst = Math.max(worst, r.worst)
+        fastest = Math.max(fastest, r.fastest)
+        roads++
+      }
+    }
+  console.log('drawn cars: largest speed change per tick', worst.toFixed(5), 'm; top speed', (fastest * c.hz).toFixed(1), 'm/s; carriageways', roads)
+  expect(roads).toBeGreaterThan(50)
+  expect(worst).toBeLessThanOrEqual(0.002)
+  expect(fastest * c.hz).toBeLessThanOrEqual(16)
 }, 60000)

@@ -36,10 +36,11 @@ export interface Item {
 }
 /**
  * Rules 6 cross traffic, ticks. Time is cut into slots; each slot holds at most one car (sometimes none, never
- * two empty slots in a row) at a seeded offset, with a seeded pace (ticks per lane). A car whose next slot is
- * empty may be followed by a second car right after it (two in a row). At most one car of a carriageway is
- * in the lanes at any tick, so a lane is always free. Outside the lanes a car drives `approach` times faster:
- * it is in view on its road for about 2 to 3.5 s before it reaches the lanes.
+ * two empty slots in a row) at a seeded offset. A car whose next slot is empty may be followed by a second car
+ * right after it (two in a row). Every car of a carriageway drives at that carriageway's seeded constant pace
+ * (ticks per lane: about 28, 23 or 19 km/h) along the whole cross road, so the drawn car needs no trick and cars
+ * of one carriageway never close up. At most one car of a carriageway is in the lanes at any tick, so a lane is
+ * always free.
  */
 export const flow = {
   slot: 200,
@@ -48,9 +49,8 @@ export const flow = {
   convoy: 0.3,
   /** Ticks between the first car leaving the lanes and the second entering them (two in a row). */
   follow: [10, 20],
-  /** Ticks per lane: brisk, normal, slow. */
-  pace: [26, 32, 40],
-  approach: 3,
+  /** Ticks per lane, per carriageway: brisk, normal, slow. */
+  pace: [18, 22, 26],
   /** The pedestrian light turns red this many ticks before a car enters the lanes. */
   warn: 45,
 } as const
@@ -62,8 +62,8 @@ function draw(key: number, k: number, salt: number) {
   return ((a ^ (a >>> 16)) >>> 0) / 4294967296
 }
 const empty = (key: number, k: number) => draw(key, k, 0) < flow.empty && draw(key, k - 1, 0) >= flow.empty
-/** Pace (ticks per lane) of slot k's cars. */
-const paceOf = (key: number, k: number) => flow.pace[Math.floor(draw(key, k, 2) * flow.pace.length)]
+/** Pace (ticks per lane) of a carriageway. */
+export const paceOf = (key: number) => flow.pace[Math.floor(draw(key, -5, 2) * flow.pace.length)]
 /**
  * Tick at which car n (0, or 1 for the second of two in a row) of slot k enters the lanes, schedule-relative
  * (tick minus the carriageway's phase); NaN when there is no such car.
@@ -73,32 +73,35 @@ export function entry(key: number, k: number, n: number) {
   const start = k * flow.slot + Math.floor(draw(key, k, 1) * flow.jitter)
   if (!n) return start
   if (draw(key, k, 3) >= flow.convoy || !empty(key, k + 1)) return NaN
-  return start + 3 * paceOf(key, k) + flow.follow[0] + Math.floor(draw(key, k, 4) * (flow.follow[1] - flow.follow[0] + 1))
+  return start + 3 * paceOf(key) + flow.follow[0] + Math.floor(draw(key, k, 4) * (flow.follow[1] - flow.follow[0] + 1))
 }
 /** Schedule phase of a carriageway, so that crossings do not share slot boundaries. */
 const phaseOf = (key: number) => Math.floor(draw(key, -7, 9) * flow.slot)
 /**
- * Cars of a rules 6 carriageway near this tick: writes pairs into `out` (each car's position across the path, in
- * lanes along its driving direction, -1.5 entering and 1.5 leaving the lanes; then a stable id of the car) and
- * returns how many cars. `reach` bounds the positions kept (lanes). Without allocation.
+ * Cars of a rules 6 carriageway near this tick (fractional ticks allowed): writes pairs into `out` (each car's
+ * position across the path, in lanes along its driving direction, -1.5 entering and 1.5 leaving the lanes; then
+ * a stable id of the car) and returns how many cars. Only positions within `reach` lanes of the centre are kept.
+ * Without allocation.
  */
-export function cars(item: Item, tick: number, out: Float64Array, reach = Infinity) {
+export function cars(item: Item, tick: number, out: Float64Array, reach: number) {
   const { key } = item.flow!
+  const pace = paceOf(key)
   const t = tick - phaseOf(key),
-    kk = Math.floor(t / flow.slot)
+    kk = Math.floor(t / flow.slot),
+    span = Math.ceil(((reach + 1.5) * pace) / flow.slot) + 2
   let count = 0
-  for (let k = kk - 3; k <= kk + 2; k++)
+  for (let k = kk - span; k <= kk + span; k++)
     for (let n = 0; n < 2 && 2 * count < out.length; n++) {
       const start = entry(key, k, n)
       if (start !== start) continue
-      const u = -1.5 + (t - start) / paceOf(key, k)
+      const u = -1.5 + (t - start) / pace
       if (Math.abs(u) > reach) continue
       out[2 * count] = u
       out[2 * count++ + 1] = 2 * k + n
     }
   return count
 }
-const one = new Float64Array(12)
+const one = new Float64Array(8)
 /** Lane, warning direction and remaining time of a pavement intervention. */
 export function pose(item: Item, tick: number) {
   if (item.flow) {

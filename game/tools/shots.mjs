@@ -482,7 +482,9 @@ async function sixth(tier) {
     if (role === 'chaser') {
       console.log('crossing', JSON.stringify(plan.cross))
       await shot('crossing-both-sides', { distance: plan.cross.road - 16, tick: plan.cross.tick })
-      await shot('crossing-both-sides-approach', { distance: plan.cross.road - 16, tick: plan.cross.tick - 70 })
+      await shot('crossing-both-sides-approach', { distance: plan.cross.road - 16, tick: plan.cross.tick - 25 })
+      // Turned towards the cross road: the cars coming along it before they reach the lanes.
+      await shot('crossing-cross-road', { distance: plan.cross.road - 8, tick: plan.cross.tick - 70, angle: 1.1 })
     }
     const p = plan.person
     console.log(role, 'person', JSON.stringify(p))

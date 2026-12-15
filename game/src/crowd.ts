@@ -240,32 +240,56 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     },
   }
 }
+/** Cars of earlier sets: half-width of the exact stretch (lanes), and the acceleration outside it (m per tick²). */
+const exact = 1.6 * 36,
+  pull = 1.5 / 3600
 /**
- * Visual x of a crossing car: inside the lanes exactly where the simulation has it, outside them it drives on
- * along the cross road to 40 m either side, so it comes out of a side street and disappears into the other.
+ * Drawn x of an earlier-set crossing car s ticks after it was in the middle of the lanes (before the direction).
+ * Within 1.6 lanes of the middle exactly the simulation's position (one lane per 36 ticks); beyond, the same
+ * speed at the edge growing smoothly by 1.5 m/s² (a car pulling away, or braking for the zebra), so the speed
+ * has no jump anywhere. About 5 s from 40 m to the lanes, about 11 m/s there.
+ */
+function crossAt(s: number, lane: number) {
+  const a = Math.abs(s)
+  if (a <= exact) return (s / 36) * lane
+  const d = a - exact
+  return Math.sign(s) * (1.6 * lane + (d / 36) * lane + pull * d * d)
+}
+/**
+ * Visual x of the current cycle's crossing car (earlier sets): inside the lanes exactly where the simulation has
+ * it, outside them it drives on along the cross road with smoothly changing speed.
  */
 export function crossX(item: Item, tick: number, lane: number) {
   const t = (((tick - item.traffic!) % 210) + 210) % 210
-  const xs = (t - 75) / 36,
-    k = 1.6,
-    far = 40
-  let x = xs * lane
-  if (xs < -k) x = -(k * lane + ((xs + k) / (-75 / 36 + k)) * (far - k * lane))
-  if (xs > k) x = k * lane + ((xs - k) / (134 / 36 - k)) * (far - k * lane)
-  return x * (item.dir ?? 1)
+  return crossAt(t - 75, lane) * (item.dir ?? 1)
 }
 /**
- * Rules 6: x of a carriageway car at lane position u (see `cars` in world.ts): exactly where the simulation has
- * it inside the lanes, `flow.approach` times faster along its road outside them.
+ * Every car of an earlier-set cross road in view (within 40 m): the two previous cycles' cars leaving, the
+ * current one and the next two approaching. Writes pairs (x, stable id of the car) into `out`; returns how many.
  */
+export function crossCars(item: Item, tick: number, lane: number, out: Float64Array) {
+  const t = tick - item.traffic!,
+    cycle = Math.floor(t / 210),
+    s = t - cycle * 210 - 75,
+    dir = item.dir ?? 1
+  let n = 0
+  for (let k = -2; k <= 2; k++) {
+    const x = crossAt(s - 210 * k, lane) * dir
+    if (Math.abs(x) >= 40) continue
+    out[2 * n] = x
+    out[2 * n++ + 1] = cycle + k
+  }
+  return n
+}
+/** Rules 6: x of a carriageway car at lane position u (see `cars` in world.ts): the simulation's own position. */
 export function flowX(item: Item, u: number, lane: number) {
-  const a = Math.abs(u)
-  const x = a <= 1.5 ? u * lane : Math.sign(u) * (1.5 * lane + (a - 1.5) * flow.approach * lane)
-  return x * item.flow!.dir
+  return u * lane * item.flow!.dir
 }
 /** Lane position at which a rules 6 car is 40 m along its road, out of view. */
-export const flowReach = (lane: number) => 1.5 + (40 - 1.5 * lane) / (flow.approach * lane)
-const flowCars = new Float64Array(12)
+export const flowReach = (lane: number) => 40 / lane
+const flowCars = new Float64Array(24)
+/** Cars this close to the path (metres along the cross road) are drawn first: every car that can collide. */
+const crossNear = 12
 /** Van position across the path (centre x) and door opening share, from the seeded ticks alone. */
 export function vanState(v: Van, tick: number) {
   if (tick < v.roll) return
@@ -322,6 +346,12 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
    * cars that block, up to a tier cap and the room left in the fleet batch.
    */
   const kerbCap = tier === 'max' ? kerbLimit.max : kerbLimit.medium
+  /**
+   * Cross-traffic cars per frame: on max the old peak of two cross cars plus the kerb cap, shared with the kerb
+   * cars (cross traffic first), so a crossing costs no more triangles than before rules 6.
+   */
+  const crossCap = tier === 'max' ? kerbLimit.max + 2 : Infinity
+  let crossDrawn = 0
   type Parked = Kerb & { at: { x: number; z: number; yaw: number }; y: number }
   const kerb: { index: number; bucket: number; cars: Parked[] }[] = [0, 1, 2].map(() => ({ index: -99, bucket: -1, cars: [] }))
   function parked(z: number, path: ReturnType<typeof frame>, eye: { x: number; z: number }, fleet?: Fleet) {
@@ -350,7 +380,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
       for (let k = 0; k < cars.length; k++) {
         const c = cars[k]
         if (c.d - z < -6 || c.d - z > kerbAhead) continue
-        if (n >= kerbCap || (fleet && fleet.room() <= 0)) return
+        if (n >= Math.min(kerbCap, crossCap - crossDrawn) || (fleet && fleet.room() <= 0)) return
         if (Math.hypot(eye.x - c.at.x, eye.z - c.at.z) <= nearEye) continue
         n++
         if (fleet) fleet.car(c.at, c.y, c.yaw, 0, route.seed, c.key)
@@ -358,34 +388,46 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
       }
     }
   }
-  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: Fleet, near?: Pedestrians, runner?: Point) => {
+  // sub: share of the next tick already elapsed (0..1); only moving cars use it, so they glide between ticks.
+  return (z: number, next: number, tick: number,eye:{x:number;z:number}, fleet?: Fleet, near?: Pedestrians, runner?: Point, sub = 0) => {
     fleet?.begin()
     const path = frame(route, z)
     begin(path, eye, z, lift, near, runner, tick / c.hz)
     const items=route.slots.flatMap(s=>s.items)
     const time = tick / c.hz
+    // Cross traffic: every car of a cross road in view, those within `crossNear` of the path first (they include
+    // every car that can collide, drawn exactly where it collides); on max at most `crossCap` cars.
+    crossDrawn = 0
+    for (let pass = 0; pass < 2; pass++)
+      for (let j = 0; j < items.length; j++) {
+        const item = items[j]
+        if (!item.flow && item.traffic === undefined) continue
+        const dz = item.z - z
+        if (dz < -7 || dz > 80) continue
+        const w = width(route, item.z)
+        const dir = item.flow ? item.flow.dir : item.dir ?? 1
+        const n = item.flow ? cars(item, tick + sub, flowCars, flowReach(w)) : crossCars(item, tick + sub, w, flowCars)
+        for (let k = 0; k < n; k++) {
+          const cx = item.flow ? flowX(item, flowCars[2 * k], w) : flowCars[2 * k]
+          if (Math.abs(cx) >= 40 || (Math.abs(cx) <= crossNear) !== (pass === 0) || crossDrawn >= crossCap) continue
+          const at = path(cx, item.z)
+          if (Math.hypot(eye.x - at.x, eye.z - at.z) <= nearEye) continue
+          crossDrawn++
+          if (fleet) fleet.car(at, lift(item.z), -dir * Math.PI / 2, cx * dir, route.seed, Math.round(item.z * 100) + flowCars[2 * k + 1], true)
+          else car(cx, -item.z, false, item.obstacle.color, dir)
+        }
+      }
     for (let j = 0; j < items.length; j++) {
       const item = items[j],
         dz = item.z - z
       if (dz < -7 || dz > (item.vehicle ? 80 : reach)) continue
       const w = width(route, item.z)
-      if (item.flow) {
-        // Rules 6: every car of this carriageway in view, the one in the lanes exactly where it collides.
-        const dir = item.flow.dir
-        for (let k = 0, n = cars(item, tick, flowCars, flowReach(w)); k < n; k++) {
-          const cx = flowX(item, flowCars[2 * k], w)
-          const at = path(cx, item.z)
-          if (Math.abs(cx) < 40 && Math.hypot(eye.x - at.x, eye.z - at.z) > nearEye)
-            if (fleet) fleet.car(at, lift(item.z), -dir * Math.PI / 2, cx * dir, route.seed, Math.round(item.z * 100) + flowCars[2 * k + 1], true)
-            else car(cx, -item.z, false, item.obstacle.color, dir)
-        }
-        continue
-      }
+      if (item.flow || item.traffic !== undefined) continue // drawn above
       const { lane, lean, slide, age, open } = pose(item, tick)
       const x = (lane + slide) * w
       if (item.vehicle || item.obstacle.id === 'car') {
-        // Cross traffic drives along its road, sideways to the path; a parked car stands along the path.
-        const cx = item.traffic !== undefined ? crossX(item, tick, w) : x
+        // A parked car stands along the path.
+        const cx = x
         const at = path(cx, item.z)
         if (Math.abs(cx) < 40 && Math.hypot(eye.x - at.x, eye.z - at.z) > nearEye)
           if (fleet) {

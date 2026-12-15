@@ -72,8 +72,9 @@ it('cross traffic in both directions and road traffic in both lanes drive toward
       if (s.type.id === 'crossing' && !s.van)
         for (const item of s.items.filter((a) => a.vehicle && a.traffic !== undefined)) {
           const tick = item.traffic! + 60 + 210 * 4
-          const a = frameAt(route, true, 'medium', item.z - 10, tick).find((c) => c.key === Math.round(item.z * 100))!
-          const b = frameAt(route, true, 'medium', item.z - 10, tick + 6).find((c) => c.key === Math.round(item.z * 100))!
+          // Each car of the cross road has its own key: the road's key plus its cycle (here the fourth).
+          const a = frameAt(route, true, 'medium', item.z - 10, tick).find((c) => c.key === Math.round(item.z * 100) + 4)!
+          const b = frameAt(route, true, 'medium', item.z - 10, tick + 6).find((c) => c.key === Math.round(item.z * 100) + 4)!
           const [fx, fz] = front(a.yaw)
           expect(fx * (b.x - a.x) + fz * (b.z - a.z)).toBeGreaterThan(0.1)
           // Straight along its own front, never sideways or rear first (also on crossings after a bend).

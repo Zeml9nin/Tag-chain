@@ -238,7 +238,8 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
       debug.stats.active = director.active
     }
     ui.sign(items, state[role].z, state.tick)
-    view.frame(state, role, director.angle, dt)
+    // The cars glide between ticks: the share of the next tick already elapsed (the clock runs ahead of the state).
+    view.frame(state, role, director.angle, dt, Math.min(1, Math.max(0, accumulator)))
     if (state.result) ended += real
     // A runner who got away gets time to turn and look back even without the final orbit (reduced motion).
     if (!state.result || director.active || (state.result === 'runner' && ended < 0.6)) requestAnimationFrame(frame)
