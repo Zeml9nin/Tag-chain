@@ -6,14 +6,16 @@ import { frame as pathFrame, width } from './path'
 import { scenery } from './scenery'
 import { ceilingAt, ground, placeAt } from './places'
 import { config } from './config'
-import { options } from './tier'
+import { options, pixelCap } from './tier'
 import { lookBack } from './skins/poses'
 import { debug } from './debug'
+import { probe } from './probe'
 import type { Design, Model, Street, Tier } from './look'
 import type { Looks } from './photo'
 import type { initial, Item } from './simulation'
 import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
+import type { Step } from './loading'
 /**
  * A single scene owner for the title screen or a run. The lite tier, or a theme without a photo look,
  * draws the original flat street and characters; medium and max draw the downloaded photo looks.
@@ -29,6 +31,7 @@ export function render(
   const opts = options(photo ? tier : 'lite', config.maxPixelRatio)
   const renderer = new T.WebGLRenderer({ antialias: opts.antialias, alpha: true, powerPreference: 'high-performance' })
   const canvas = renderer.domElement
+  if (probe.on) probe.renderer = renderer
   document.body.prepend(canvas)
   document.body.classList.toggle('photo', !!photo)
   const scene = new T.Scene()
@@ -56,11 +59,28 @@ export function render(
   const retired: T.Texture[] = []
   const heroParts: { dispose(): void }[] = []
   debug.stats.heroes = false
-  if (heroesFor(tier, !!photo)) void bringHeroes()
+  // Started by the loading screen (`steps`), or else by the first drawn frame; each runs once per render.
+  const wantHeroes = heroesFor(tier, !!photo),
+    wantStreet = streetFor(tier, photo)
+  let heroTask: Promise<void> | undefined
+  let streetTask: Promise<void> | undefined
+  const startHeroes = () => (heroTask ??= bringHeroes())
+  const startStreet = () =>
+    (streetTask ??= warming =
+      prepareStreet()
+        .catch((error) => console.warn('Street lighting unavailable', error))
+        .finally(() => {
+          warming = undefined
+        }))
+  /** While the loading screen draws warm-up frames, the debug stats (read by the tools) stay untouched. */
+  let quiet = false
   const firstBatch = scene.children.length
   const cast = crowd(scene, route, !!photo, photo?.cash, photo?.cast, photo?.faces, tier)
   const batches = photo ? scene.children.slice(firstBatch) : undefined
   let tiles: ReturnType<typeof import('./visual/tiles').streetTiles> | undefined
+  let pedestrians: ReturnType<typeof import('./visual/pedestrians').pedestrians> | undefined
+  let traffic: ReturnType<typeof import('./visual/fleet').fleet> | undefined
+  debug.stats.traffic = false
   let warming: Promise<void> | undefined
   let center = -1
   let previousZ = 0
@@ -81,6 +101,27 @@ export function render(
         if (m instanceof T.MeshStandardMaterial) cache.attach(m, 'actor')
     })
     await cache.warm(scene, camera)
+    if (disposed || tier === 'lite') return
+    const [{ fleet }, walkers] = await Promise.all([import('./visual/fleet'), import('./visual/pedestrians')])
+    if (disposed) return
+    const live = fleet(tier,cache,renderer)
+    scene.add(live.auto.group, live.truck.group)
+    const near = walkers.pedestrians(scene, tier === 'max', cache, { cast: photo?.cast, faces: photo?.faces, cloth: looks.chaser?.cloth })
+    for (const texture of near.textures) renderer.initTexture(texture)
+    const view = camera.clone()
+    view.layers.enable(1)
+    try {
+      await renderer.compileAsync(scene, view)
+    } catch (error) {
+      near.dispose()
+      throw error
+    }
+    if (disposed) return near.dispose()
+    near.group.traverse(node => node.layers.set(0))
+    pedestrians = near
+    for (const batch of [live.auto,live.truck]) batch.group.traverse(node=>node.layers.set(0))
+    traffic = live
+    debug.stats.traffic = true
   }
   // Base light and fog of the tier; each frame scales them by the blended place (tunnel dark, park bright).
   const lights: [T.Light, number][] = []
@@ -104,28 +145,31 @@ export function render(
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio, pixelCap(phone)))
     renderer.setSize(innerWidth, innerHeight)
   }
+  const phone = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
   resize()
   window.addEventListener('resize', resize)
   let last = 0,
     after = 0
   function draw() {
     renderer.render(scene, camera)
-    if (!debug.on) return
+    if (!debug.on || quiet) return
     const now = performance.now()
     const s = debug.stats
     s.calls = renderer.info.render.calls
     s.triangles = renderer.info.render.triangles
     s.geometries = renderer.info.memory.geometries
     s.textures = renderer.info.memory.textures
+    s.programs = renderer.info.programs?.length ?? 0
     s.tier = photo ? tier : 'lite'
     if (last) s.frames.push(now - last)
     if (s.frames.length > 240) s.frames.shift()
     last = now
   }
   function title(time: number) {
+    if (wantHeroes && !heroTask) void startHeroes()
     for (const role of ['runner', 'chaser'] as const) {
       const s = role === 'runner' ? -1 : 1
       const model = models[role]
@@ -140,9 +184,13 @@ export function render(
     built.update(0, 0, time, camera)
     draw()
   }
-  function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number) {
+  /** sub: share of the next simulation tick already elapsed (0..1), used by moving cars only. */
+  function frame(state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub = 0) {
     angle = (debug.angle ?? angle) % (2 * Math.PI)
-    if (debug.tick !== null) state = { ...state, tick: debug.tick }
+    if (debug.tick !== null) {
+      state = { ...state, tick: debug.tick }
+      sub = 0
+    }
     const player = state[role],
       z = debug.distance ?? player.z
     route.focus(z)
@@ -152,11 +200,8 @@ export function render(
     if (!seam || Math.abs(z - previousZ) > 2) city.rebuild(z)
     previousZ = z
     tiles?.advance(index, seam)
-    if (center < 0 && streetFor(tier, photo)) {
-      warming = prepareStreet()
-        .catch(error => console.warn('Street lighting unavailable', error))
-        .finally(() => { warming = undefined })
-    }
+    if (wantStreet && !streetTask) void startStreet()
+    if (wantHeroes && !heroTask) void startHeroes()
     center = index
     const path = pathFrame(route, z)
     after = state.result ? after + dt : 0
@@ -188,7 +233,7 @@ export function render(
     camera.position.set(eye.x, height, eye.z)
     camera.lookAt(aim.x, ground(route, ahead) + 1.03, aim.z)
     // Bundles are the runner's: they leave the street when the runner passes them, never at the chaser.
-    cast(z, state.runner.lastZ, state.tick, eye)
+    cast(z, state.runner.lastZ, state.tick, eye, traffic, pedestrians, models.runner.root.position, state.result ? 0 : sub)
     debug.stats.section = route.typeAt(Math.floor(z / length)).id
     built.update(z, player.next, state.tick / config.hz, camera)
     draw()
@@ -241,7 +286,8 @@ export function render(
       for (const role of ['runner', 'chaser'] as const) {
         const old = models[role]
         old.root.removeFromParent()
-        release(old.root, retired)
+        // The street crowd keeps drawing with the shared faces and cloth sheets: do not drop them from the GPU.
+        release(old.root, retired, pedestrians ? [photo?.faces, looks.chaser?.cloth] : [])
         pair[role].root.traverse((n) => n.layers.set(0))
         models[role] = pair[role]
         heroes.push(pair[role])
@@ -251,29 +297,89 @@ export function render(
       console.warn('Heroes unavailable, keeping the photo figures', error)
     }
   }
-  /**
-   * Free the GPU side of everything under a node, maps included. Shared maps (the photo figures' contact shadow) are
-   * kept by their modules and upload again when next drawn; a map left undisposed keeps this renderer alive, so the
-   * maps of the figures the heroes replaced are released once more when this render goes.
-   */
-  function release(root: T.Object3D, maps?: T.Texture[]) {
-    const resources = new Set<T.BufferGeometry | T.Material>()
-    root.traverse((node) => {
-      if (node instanceof T.InstancedMesh || node instanceof T.BatchedMesh) node.dispose()
-      if (node instanceof T.Mesh) {
-        resources.add(node.geometry)
-        for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
-          m.map?.dispose()
-          if (m.map) maps?.push(m.map)
-          resources.add(m)
-        }
+  /** Upload every map of every material in the scene (decoding any image not decoded yet). */
+  function upload() {
+    const seen = new Set<T.Texture>()
+    scene.traverse((node) => {
+      // A skinned figure first drawn later would make its bone texture then.
+      if (node instanceof T.SkinnedMesh && !node.skeleton.boneTexture) {
+        node.skeleton.computeBoneTexture()
+        renderer.initTexture(node.skeleton.boneTexture!)
       }
+      const m = (node as T.Mesh).material
+      if (!m) return
+      for (const mat of Array.isArray(m) ? m : [m])
+        for (const value of Object.values(mat))
+          if (value instanceof T.Texture && !seen.has(value) && (value.image || value instanceof T.DataTexture)) {
+            seen.add(value)
+            renderer.initTexture(value)
+          }
     })
-    resources.forEach((r) => r.dispose())
+  }
+  /** Wait for the next display frame (or a short timer when the page is hidden) so the loading bar can paint. */
+  const yieldFrame = () => new Promise<void>((done) => (document.hidden ? setTimeout(done, 16) : requestAnimationFrame(() => done())))
+  /**
+   * The loading screen's work for this render, as steps with real progress: street lighting, traffic and crowd
+   * (run only), the two heroes, the route sheets (run only), then every shader compiled, every map uploaded and a few
+   * hidden frames drawn behind the loading screen so the tile light is baked and faded in and every buffer is on the
+   * GPU before the first visible frame. `run` is the run's first state; without it the steps prepare the title.
+   */
+  function steps(run?: { state: ReturnType<typeof initial>; role: Role }): Step[] {
+    const list: Step[] = []
+    if (run && wantStreet) list.push({ id: 'traffic', weight: 3, optional: true, run: startStreet })
+    if (wantHeroes) list.push({ id: 'heroes', weight: 3, optional: true, run: startHeroes })
+    if (run && photo?.detail)
+      list.push({
+        id: 'sheets',
+        weight: 1,
+        optional: true,
+        async run() {
+          const mats = await city.prepare()
+          if (disposed || !mats.length) return
+          // Each sheet material on a hidden quad, compiled with the scene's lights and fog, then removed.
+          const quad = new T.PlaneGeometry(1, 1)
+          const holder = new T.Group()
+          for (const m of mats) holder.add(new T.Mesh(quad, m))
+          for (const m of mats) if (m.map) renderer.initTexture(m.map)
+          try {
+            await renderer.compileAsync(holder, camera, scene)
+          } finally {
+            quad.dispose()
+          }
+        },
+      })
+    list.push({
+      id: 'shaders',
+      weight: 2,
+      async run(report) {
+        if (disposed) return
+        upload()
+        const view = camera.clone()
+        view.layers.enableAll()
+        await renderer.compileAsync(scene, view)
+        // Hidden frames: tiles bake one slot a frame and fade in over eight; heroes and buffers upload on first draw.
+        const frames = run ? 12 : 2
+        quiet = true
+        try {
+          for (let i = 0; i < frames && !disposed; i++) {
+            if (run) frame(run.state, run.role, 0, 0, 0)
+            else title(0)
+            report((i + 1) / frames)
+            await yieldFrame()
+          }
+        } finally {
+          quiet = false
+        }
+        // Read by the tools: what the first visible frame starts with (it should add no program and no texture).
+        if (debug.on) debug.warm = { programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures }
+      },
+    })
+    return list
   }
   function dispose() {
     if (disposed) return
     disposed = true
+    if (probe.renderer === renderer) probe.renderer = null
     window.removeEventListener('resize', resize)
     canvas.remove()
     if (warming) void warming.then(releaseScene)
@@ -281,6 +387,7 @@ export function render(
   }
   function releaseScene() {
     heroParts.forEach((p) => p.dispose())
+    pedestrians?.dispose()
     tiles?.dispose()
     city.dispose()
     built.dispose()
@@ -293,11 +400,12 @@ export function render(
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return handle(canvas, { title, frame, dispose })
+  return handle(canvas, { title, frame, dispose, steps })
 }
 
-type Live = { title(time: number): void; frame: Frame; dispose(): void }
-type Frame = (state: ReturnType<typeof initial>, role: Role, angle: number, dt: number) => void
+type Live = { title(time: number): void; frame: Frame; dispose(): void; steps: Steps }
+type Steps = (run?: { state: ReturnType<typeof initial>; role: Role }) => Step[]
+type Frame = (state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub?: number) => void
 
 /**
  * The handle given to the caller. The result screen keeps the finished run's handle (its retry button closes over
@@ -309,11 +417,35 @@ function handle(canvas: HTMLCanvasElement, scene: Live) {
   return {
     canvas,
     title: (time: number) => live?.title(time),
-    frame: ((state, role, angle, dt) => live?.frame(state, role, angle, dt)) as Frame,
+    frame: ((state, role, angle, dt, sub) => live?.frame(state, role, angle, dt, sub)) as Frame,
+    steps: ((run) => live?.steps(run) ?? []) as Steps,
     dispose() {
       const s = live
       live = null
       s?.dispose()
     },
   }
+}
+
+/**
+ * Free the GPU side of everything under a node, maps included. Shared maps (the photo figures' contact shadow) are
+ * kept by their modules and upload again when next drawn; a map left undisposed keeps this renderer alive, so the
+ * maps of the figures the heroes replaced are released once more when this render goes.
+ */
+export function release(root: T.Object3D, maps?: T.Texture[], keep: (T.Texture | undefined)[] = []) {
+  const resources = new Set<T.BufferGeometry | T.Material>()
+  root.traverse((node) => {
+    if (node instanceof T.InstancedMesh || node instanceof T.BatchedMesh) node.dispose()
+    if (node instanceof T.Mesh) {
+      resources.add(node.geometry)
+      for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (m.map && !keep.includes(m.map)) {
+          m.map.dispose()
+          maps?.push(m.map)
+        }
+        resources.add(m)
+      }
+    }
+  })
+  resources.forEach((r) => r.dispose())
 }

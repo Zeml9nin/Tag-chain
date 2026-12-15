@@ -13,6 +13,8 @@ export interface Hints {
   cores?: number
   coarse?: boolean
   gpu?: string
+  /** False when the browser gave no WebGL2 context (three.js needs it): lite. */
+  webgl?: boolean
 }
 /** Read the persisted setting. A `?tier=` URL parameter wins for this page load only. */
 export function readSetting(storage: Pick<Storage, 'getItem'> | undefined, search = ''): Setting {
@@ -33,16 +35,35 @@ export function writeSetting(storage: Pick<Storage, 'setItem'> | undefined, sett
     // Private mode or quota: keep the in-memory choice.
   }
 }
+/** Name of the device rule that demands lite, or '' when the device passes every check. */
+export type DeviceRule = 'no-webgl2' | 'software' | 'memory' | 'cores' | 'frames' | ''
+/**
+ * The first device rule that demands lite, from device hints and the median frame time (ms) of the lite title screen:
+ * no WebGL2, a software renderer, memory under 3 GB, 4 cores or fewer, frames slower than 24 ms. '' when none applies.
+ * `detect` and `defaultTier` derive from this, so the overlay's rule name and the tier cannot disagree.
+ */
+export function deviceRule(frameMs: number, h: Hints): DeviceRule {
+  if (h.webgl === false) return 'no-webgl2'
+  if (h.gpu && /swiftshader|llvmpipe|software|basic render/i.test(h.gpu)) return 'software'
+  if (h.memory !== undefined && h.memory < 3) return 'memory'
+  if (h.cores !== undefined && h.cores <= 4) return 'cores'
+  if (frameMs > 24) return 'frames'
+  return ''
+}
 /**
  * Pick a tier from device hints and the median frame time (ms) of the lite title screen.
  * Software renderers, small memory, few cores or slow frames get lite. Promotion requires additional live evidence.
  */
 export function detect(frameMs: number, h: Hints): Tier {
-  if (h.gpu && /swiftshader|llvmpipe|software|basic render/i.test(h.gpu)) return 'lite'
-  if ((h.memory !== undefined && h.memory < 3) || (h.cores !== undefined && h.cores <= 4)) return 'lite'
-  if (frameMs > 24) return 'lite'
-
-  return 'medium'
+  return deviceRule(frameMs, h) ? 'lite' : 'medium'
+}
+/**
+ * The tier `auto` starts on: max wherever `detect` accepts the device for the photo tiers (it rejects software
+ * rendering, no WebGL2, memory under 3 GB, 4 cores or fewer and slow frames), else lite. The governor in `Quality`
+ * still drops max to medium (then lite) on frame drops or a memory warning, latched for the session.
+ */
+export function defaultTier(frameMs: number, h: Hints): Tier {
+  return detect(frameMs, h) === 'lite' ? 'lite' : 'max'
 }
 const profiles = new Registry<{ id: Tier; pixelRatio: number; anisotropy: number }>()
 profiles.register({ id: 'lite', pixelRatio: 0, anisotropy: 1 })
@@ -52,6 +73,10 @@ profiles.register({ id: 'max', pixelRatio: 1.65, anisotropy: 8 })
 export function options(tier: Tier, liteRatio: number) {
   const p = profiles.get(tier)
   return { pixelRatio: p.pixelRatio || liteRatio, anisotropy: p.anisotropy, antialias: false }
+}
+/** Highest pixel ratio of a screen on any tier: 1.5 on phones (touch screens), 2 elsewhere. */
+export function pixelCap(phone: boolean) {
+  return phone ? 1.5 : 2
 }
 /** Median of a list of numbers; 0 for an empty list. */
 export function median(values: number[]) {
@@ -64,12 +89,28 @@ export interface Signals extends Hints {
   downlink?: number
   effectiveType?: string
 }
+/** Name of the rule that puts `auto` on lite before any frame is measured, or '' when nothing demands lite. */
+export type BaseReason = 'save-data' | '2g' | DeviceRule
+/**
+ * The rule behind the tier `auto` starts on: the player's data saver, a 2g connection type (`slow-2g`, `2g`), then the
+ * device rules of `deviceRule` at the 16 ms title frame. '' means max. `Quality` derives its base tier from this.
+ * The browser's `downlink` figure is not used here: it is a rounded estimate of recent traffic, not capacity (a
+ * capable phone on Wi-Fi read under 2 Mbit/s and was put on lite). A slow link costs a longer first load instead:
+ * the loading screen (progress, 20 s cap, start with what is ready) and the offline cache handle that.
+ */
+export function baseReason(hints: Signals): BaseReason {
+  if (hints.saveData) return 'save-data'
+  if (/2g/.test(hints.effectiveType ?? '')) return '2g'
+  return deviceRule(16, hints)
+}
 /** Quality decisions latch for a session, independent of simulation state. */
 export class Quality {
   frames: number[] = []
   locked = false
   reason: 'weak' | 'steady' | 'fast' | 'drops' | 'warning' = 'steady'
   selected: Tier
+  /** Told of every change of the selected tier with its cause (the `?perf` overlay's governor log). */
+  watch?: (from: Tier, to: Tier, cause: string) => void
   /** Initialise afresh even when the previous build stored a good tier. */
   constructor(
     public setting: Setting,
@@ -79,17 +120,15 @@ export class Quality {
     this.choose(setting)
   }
   private base(): Tier {
-    return this.hints.saveData ||
-      (this.hints.downlink !== undefined && this.hints.downlink < 2) ||
-      /2g/.test(this.hints.effectiveType ?? '')
-      ? 'lite'
-      : detect(16, this.hints)
+    return baseReason(this.hints) ? 'lite' : 'max'
   }
   /** A deliberate manual selection can override a previous guard. */
   choose(setting: Setting) {
+    const from = this.selected
     this.setting = setting
     this.frames = []
     this.selected = setting === 'auto' ? (this.locked ? 'lite' : this.base()) : setting
+    if (from !== this.selected) this.watch?.(from, this.selected, 'menu')
     this.reason =
       setting === 'max' && this.base() === 'lite'
         ? 'warning'
@@ -99,10 +138,12 @@ export class Quality {
             ? 'weak'
             : 'steady'
   }
-  /** Latch the lower profile until the next session. */
-  pressure() {
+  /** Latch the lower profile until the next session. `cause` names what asked for it (frames, or an event's type). */
+  pressure(cause = 'warning') {
     if (this.setting === 'auto' || this.selected === 'max') {
+      const from = this.selected
       this.selected = this.selected === 'max' ? 'medium' : 'lite'
+      if (from !== this.selected) this.watch?.(from, this.selected, cause)
       this.locked = true
       this.reason = 'drops'
       this.frames = []
@@ -123,7 +164,7 @@ export class Quality {
       if (this.frames[i] > 20) bad++
     }
     if (span >= 2950 && bad >= count * 0.1) {
-      this.pressure()
+      this.pressure('frames')
       return
     }
     if (
@@ -135,6 +176,7 @@ export class Quality {
       (this.hints.memory ?? 0) >= 6 &&
       this.frames.slice(-120).filter((t) => t < 14).length >= 114
     ) {
+      if (this.selected !== 'max') this.watch?.(this.selected, 'max', 'fast')
       this.selected = 'max'
       this.reason = 'fast'
     }

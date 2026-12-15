@@ -5,7 +5,9 @@ import type { Bus, Role } from './types'
 import type { Tier } from './look'
 import { current, length, type Route } from './routes'
 import type { Setting, Quality } from './tier'
-import { musicOn, setMusic } from './audio/control'
+import { musicOn, setMusic, toggleMusic } from './audio/control'
+import { canVibrate, haptics, hapticsOn, setHaptics } from './haptics'
+import { Hints, hintsDue, markHints, resetHints } from './hints'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -52,13 +54,20 @@ export function progress(fraction: number | null) {
   bar.hidden = fraction === null
   bar.querySelector('span')!.style.width = `${Math.round((fraction ?? 0) * 100)}%`
 }
-/** Full-screen loading screen with a progress bar (0..1), shown before a run while photo assets download. */
-export function loading(fraction: number) {
-  if (!main.querySelector('article #load')) {
-    const s = strings[lang]
-    main.innerHTML = `<article><strong>${s.loading}</strong><div id="load"><span></span></div></article>`
+/**
+ * Full-screen loading screen, shown before the menu and before a run: the title, a progress bar (0..1) with its
+ * percentage, and the step being prepared (a key of strings.loadingSteps). Called only while loading, never per frame.
+ */
+export function loading(fraction: number, step = '') {
+  const s = strings[lang]
+  if (!main.querySelector('article.loading')) {
+    document.documentElement.lang = lang
+    main.innerHTML = `<article class="loading"><h1>${s.first} <em>${s.second}</em></h1><strong>${s.loading}</strong>
+      <div id="load"><span></span></div><b class="pct" aria-live="polite"></b><p class="step"></p></article>`
   }
   progress(fraction)
+  main.querySelector('.pct')!.textContent = `${Math.floor(fraction * 100)}%`
+  main.querySelector('.step')!.textContent = s.loadingSteps[step] ?? ''
 }
 /** Role selection. */
 export function menu(start: (role: Role) => void, error = false, graphics?: Graphics) {
@@ -71,9 +80,11 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
     <strong>${error ? s.error : s.name}</strong><div id="load" hidden><span></span></div></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
-    <p>${help()}</p><label><input type="checkbox" ${reduced ? 'checked' : ''}>${s.reduce}</label>
-    <div id="motion" ${reduced ? '' : 'hidden'}>${s.notice}</div>
+    <p>${help()}</p><div class="opts"><label><input type="checkbox" id="reduce" ${reduced ? 'checked' : ''}>${s.reduce}</label>
     <label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
+    ${canVibrate() ? `<label><input type="checkbox" id="haptics" ${hapticsOn() ? 'checked' : ''}>${s.haptics}</label>` : ''}
+    <button id="howto" type="button">${s.howto}</button></div>
+    <div id="motion" ${reduced ? '' : 'hidden'}>${s.notice}</div>
     ${graphics ? graphicsControl(graphics) : ''}<p class="ver">v3.1 &middot; ${current}</p></footer>`
   button('#lang', () => {
     lang = lang === 'uk' ? 'en' : 'uk'
@@ -81,21 +92,75 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
   })
   const select = main.querySelector('select')
   if (select && graphics) select.onchange = () => graphics.change(select.value as Setting)
-  main.querySelector('input')!.onchange = (e) => {
+  main.querySelector<HTMLInputElement>('#reduce')!.onchange = (e) => {
     reduced = (e.target as HTMLInputElement).checked
     main.querySelector<HTMLElement>('#motion')!.hidden = !reduced
   }
   main.querySelector<HTMLInputElement>('#music')!.onchange = (e) => setMusic((e.target as HTMLInputElement).checked)
+  const vibration = main.querySelector<HTMLInputElement>('#haptics')
+  if (vibration) vibration.onchange = () => setHaptics(vibration.checked)
+  // How to play: the first-run hints come back in the next run of each role.
+  button('#howto', () => {
+    resetHints(localStorage)
+    const howto = main.querySelector<HTMLButtonElement>('#howto')!
+    howto.textContent = s.howtoSet
+    howto.disabled = true
+  })
   for (const role of ['runner', 'chaser'] as const) button('#' + role, () => start(role))
 }
-/** Display counters without replacing the canvas or intercepting swipes. */
+/** Speaker icon of the sound button: waves while music plays, a cross when it is off (CSS shows one). */
+const speaker =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>'
+/**
+ * Display counters without replacing the canvas or intercepting swipes. Returns the function to call when the player
+ * acts (it dismisses the first-run control hint). Everything here lives in `main` and on the run's bus, so the next
+ * screen's innerHTML and the dropped bus release it.
+ */
 export function hud(bus: Bus, role: Role) {
   const s = strings[lang]
+  // First run of this role: the control, then two of the role's real rules (strings.hints), one at a time.
+  const tips = hintsDue(localStorage, role) ? [help(), ...s.hints[role]] : []
+  if (tips.length) markHints(localStorage, role)
   main.innerHTML = `<aside><div><b>${role === 'runner' ? s.runnerRole : s.chaserRole}</b>
     <b id="time"></b><b id="score"></b></div>
     <div id="funds"></div>
     <div><span>${role === 'runner' ? s.danger : s.close}</span><meter min="0" max="1"></meter>
-    <span id="gap"></span></div></aside><div id="sign"></div><output></output><small>${help()}</small><div id="edge"></div>`
+    <span id="gap"></span></div></aside><div id="sign"></div><output></output><small>${tips.length ? '' : help()}</small><div id="edge"></div>
+    ${tips.length ? `<div id="hint" role="status" class="swipe">${tips[0]}</div>` : ''}
+    <button id="sound" type="button">${speaker}</button>`
+  haptics(bus, role)
+  const hint = main.querySelector<HTMLElement>('#hint')
+  const hints = new Hints(tips.length)
+  let shown = 0
+  /** Show the hint due at this tick; touches the DOM only when it changes. */
+  const showHint = (at: number) => {
+    if (!hint || at === shown) return
+    shown = at
+    hint.classList.remove('swipe')
+    if (at < 0) hint.remove()
+    else {
+      hint.textContent = tips[at]
+      // Restart the fade-in for the next line.
+      hint.style.animation = 'none'
+      void hint.offsetWidth
+      hint.style.animation = ''
+    }
+  }
+  // Music on/off during a run: the same setting as the menu switch. It sits above the canvas, so a tap here never
+  // reaches the swipe handler; it drops focus so keys keep steering.
+  const sound = main.querySelector<HTMLButtonElement>('#sound')!
+  const show = () => {
+    const on = musicOn()
+    sound.classList.toggle('off', !on)
+    sound.setAttribute('aria-label', on ? s.mute : s.unmute)
+    sound.title = on ? s.mute : s.unmute
+  }
+  show()
+  sound.onclick = () => {
+    toggleMusic()
+    show()
+    sound.blur()
+  }
   const meter = main.querySelector('meter')!
   const time = main.querySelector('#time')!,
     score = main.querySelector('#score')!,
@@ -117,12 +182,17 @@ export function hud(bus: Bus, role: Role) {
   bus.on('help', (grandma) =>
     notify(role === 'runner' ? (grandma ? s.grandma : s.woman) : grandma ? s.grandmaBlocks : s.womanBlocks),
   )
+  // Rules 6: a person stopped the chaser: an obstacle for him, the city's help for the runner.
+  bus.on('stopped', (grandma) =>
+    notify(role === 'chaser' ? (grandma ? s.grandmaBlocks : s.womanBlocks) : grandma ? s.grandma : s.woman),
+  )
   bus.on('distanceChanged', (e) => {
     time.textContent = [Math.floor(e.tick / c.hz / 60), Math.floor(e.tick / c.hz) % 60]
       .map((n) => String(n).padStart(2, '0'))
       .join(':')
     score.textContent = Math.floor(e.metres) + s.m
     tick = e.tick
+    if (hint) showHint(hints.at(tick))
     if (tick > until) note.textContent = ''
     panel.classList.toggle('hit', e.hit)
     edge.classList.toggle('hit', e.hit)
@@ -137,7 +207,13 @@ export function hud(bus: Bus, role: Role) {
     main.querySelector('small')!.textContent = s.saving
     // Only the 30 minute cap gives the runner the win: say so while he stops and looks back.
     if (winner === 'runner') note.textContent = outcome(lang, role, winner, taken).line
+    showHint(-1)
   })
+  return () => {
+    if (!hint) return
+    hints.acted()
+    showHint(hints.at(tick))
+  }
 }
 /** End screen after saving. `still` is the last frame of the run (image URL), shown behind the result. */
 export function result(
@@ -172,7 +248,9 @@ export function sign(route: Route, z: number, tick = 0) {
   if (!node) return
   const i = Math.floor(z / length)
   const next = route.at(i + 1)
-  const name = next.turn ? (next.turn < 0 ? 'left' : 'right') : next.type.id
+  // A bent underground variant names its type and side (underpass-turn: "underpass-left").
+  const side = next.turn < 0 ? 'left' : 'right'
+  const name = !next.turn ? next.type.id : next.type.id === 'turn' ? side : next.type.id.replace(/-turn$/, '') + '-' + side
   const labels: Record<string, string> = strings[lang].signs
   // A van that has stopped ahead (doors still shut or just opening) outranks the place sign.
   const van = [route.at(i), next].find((s) => s.van && s.van.z > z && tick >= s.van.stop && tick < s.van.open + 60)

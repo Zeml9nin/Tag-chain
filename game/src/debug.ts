@@ -6,6 +6,10 @@
 export const debug = {
   on: typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug'),
   endurance: null as null | (() => void),
+  /** Capture-only: underground variants on the current run's route from a given section (see endurance.ts). */
+  preview: null as null | ((types?: string[], from?: number) => [string, number][]),
+  /** Calls and triangles sampled in each underground variant (see endurance.ts). */
+  underground: null as null | (() => unknown[]),
   distance: null as number | null,
   pose: null as import('./look').Pose | null,
   angle: null as number | null,
@@ -15,6 +19,10 @@ export const debug = {
   route: null as import('./routes').Route | null,
   /** Camera position of the look-dev slice (src/visual/slice.ts). */
   view: null as string | null,
+  /** Last loading screen: kind (menu or run), tier drawn, milliseconds per step and in total (see main.ts). */
+  loaded: null as null | { kind: string; tier: string; ms: Record<string, number>; total: number; timedOut: boolean; skipped: string[] },
+  /** Shader programs and textures on the GPU when the loading screen ended (render.ts `steps`). */
+  warm: null as null | { programs: number; textures: number },
   paused: false,
   /** The local role plays itself (runner: the attentive bot, chaser: the autopilot); actions are recorded as inputs. */
   auto: false,
@@ -22,6 +30,7 @@ export const debug = {
   stats: {
     bakeMs: 0,
     bakes: 0,
+    traffic: false,
     geometries: 0,
     section: '',
     tick: 0,
@@ -31,6 +40,7 @@ export const debug = {
     calls: 0,
     triangles: 0,
     textures: 0,
+    programs: 0,
     frames: [] as number[],
     tier: 'lite' as string,
     /** True once the MakeHuman runner and chaser replaced the photo figures (medium and max). */

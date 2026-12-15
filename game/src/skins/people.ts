@@ -176,6 +176,7 @@ async function look(spec: Spec): Promise<CharacterLook> {
   map.anisotropy = 2
   return {
     build: (parent, design) => build(parent, design, spec, map, faces, cloth),
+    cloth,
     dispose: () => {
       map.dispose()
       cloth.dispose()

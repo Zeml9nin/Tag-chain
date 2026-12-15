@@ -42,6 +42,11 @@ export function setMusic(next: boolean) {
   if (on) unlock()
   apply()
 }
+/** Flip the setting (the sound button on the run screen) and return the new state. Same key as the menu switch. */
+export function toggleMusic() {
+  setMusic(!on)
+  return on
+}
 /** Ask for the music of a screen: chase during a run, calm on the menu and result screens. */
 export function cue(use: MusicUse) {
   if (use !== wanted || !piece) {
@@ -51,6 +56,16 @@ export function cue(use: MusicUse) {
     piece = pick(content.music.all(), use, turn)
   }
   apply()
+}
+/**
+ * Loading screen: fetch and parse the piece the next `cue(use)` will play, so the run starts with its music ready.
+ * Resolves false (skipped, never an error) when music is off, audio is not unlocked yet or the file fails.
+ */
+export async function prepareMusic(use: MusicUse) {
+  if (!on || !player) return false
+  const next = use === wanted && piece ? piece : pick(content.music.all(), use, turns[use] ?? 0)
+  if (!next) return false
+  return (await player).preload(next)
 }
 function apply() {
   if (!ctx || !player) return
@@ -66,7 +81,7 @@ function apply() {
 }
 /** Create the one AudioContext inside a user gesture, then load the player chunk. */
 function unlock() {
-  if (!on || ctx) return
+  if (!on || ctx || typeof window === 'undefined') return
   const Context = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!Context) return
   try {

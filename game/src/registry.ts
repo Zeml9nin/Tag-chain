@@ -63,4 +63,10 @@ export interface Piece {
   uses: MusicUse[]
   /** URL of the .mid file; fetched only when the piece is first cued after a tap. */
   file: string
+  /**
+   * Loop points in seconds on the piece's own timeline (after its tempo map, as the parser reports note times).
+   * The piece plays from 0 to `end` once, then repeats [start, end). Without it the whole file loops at its end
+   * of track. Notes still sounding at `end` are cut there, so nothing hangs over the seam.
+   */
+  loop?: { start: number; end: number }
 }

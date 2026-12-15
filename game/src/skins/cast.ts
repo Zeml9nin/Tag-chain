@@ -13,12 +13,32 @@ const cells = {
 /** Fabric cell name. */
 export type Cell = keyof typeof cells
 const names = Object.keys(cells) as Cell[]
+/** Position of a cell in the atlas, row by row from the top left. */
+export const cellIndex = (cell: Cell) => names.indexOf(cell)
+/** Portrait on the 3x3 faces sheet (column, row from the bottom) worn by an obstacle id at every distance. */
+export function faceOf(id: string): readonly [number, number] {
+  let face = faces.get(id)
+  if (!face) {
+    const key = ({ pixel: 'leather', hoodie: 'navy', 'hoodie-pixel': 'cap' } as Record<string, string>)[id] ?? id
+    const n = 2 + ['leather', 'cap', 'navy', 'scarf', 'beret', 'trench', 'puffer'].indexOf(key)
+    faces.set(id, (face = [n % 3, 2 - Math.floor(n / 3)]))
+  }
+  return face
+}
+const faces = new Map<string, [number, number]>()
 
+/**
+ * Second sheet of the atlas material (the chaser's `cloth` sheet, already on the GPU): an instance whose cell size
+ * (cell.z) is negative samples the square at cell.xy of this sheet, -cell.z across, at cell.w tiles per metre,
+ * lifted like the near crowd's pixel pattern (pedestrians.ts CAMO_GAIN). Falls back to the atlas itself.
+ */
+export type SecondSheet = { value: T.Texture | null }
 /** Atlas lookup per instance: cell corner, cell size and density, with tiling and mip selection in the shader. */
-export function atlasMaterial(map: T.Texture | undefined, box: boolean) {
+export function atlasMaterial(map: T.Texture | undefined, box: boolean, second?: SecondSheet) {
   const material = new T.MeshLambertMaterial({ map: map ?? null })
   if (!map) return material
   material.onBeforeCompile = (shader) => {
+    if (second) shader.uniforms.map2 = second
     shader.vertexShader =
       'attribute vec4 cell;\nvarying vec4 vCell;\nvarying vec2 vPlanar;\n' +
       shader.vertexShader.replace(
@@ -35,14 +55,19 @@ export function atlasMaterial(map: T.Texture | undefined, box: boolean) {
         }`,
       )
     shader.fragmentShader =
-      'varying vec4 vCell;\nvarying vec2 vPlanar;\n' +
+      'varying vec4 vCell;\nvarying vec2 vPlanar;\n' + (second ? 'uniform sampler2D map2;\n' : '') +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
         `float inset = 1.5 / 512.0;
         float span = vCell.z - 2.0 * inset;
         vec2 q = vCell.w > 0.0 ? vPlanar * vCell.w : vMapUv;
         vec2 f = vCell.w > 0.0 ? fract(q) : clamp(q, 0.0, 1.0);
-        vec4 sampledDiffuseColor = textureGrad(map, vCell.xy + inset + f * span, dFdx(q) * span, dFdy(q) * span);
+        vec4 sampledDiffuseColor;
+        ${second ? `if (vCell.z < 0.0) {
+          float side = -vCell.z;
+          sampledDiffuseColor = 2.0 * textureGrad(map2, vCell.xy + fract(q) * side, dFdx(q) * side, dFdy(q) * side);
+        } else` : ''}
+        sampledDiffuseColor = textureGrad(map, vCell.xy + inset + f * span, dFdx(q) * span, dFdy(q) * span);
         diffuseColor *= sampledDiffuseColor;`,
       )
   }
@@ -54,6 +79,8 @@ export function batch(scene: T.Scene, geometry: T.BufferGeometry, material: T.Ma
   mesh.frustumCulled = false
   mesh.visible=false
   mesh.count = 0
+  // Colour buffer up front: made lazily by the first setColorAt it would change the shader mid-run (a recompile).
+  mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
   scene.add(mesh)
   const cellAttr = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
   geometry.setAttribute('cell', cellAttr)

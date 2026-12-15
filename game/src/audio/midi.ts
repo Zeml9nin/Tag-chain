@@ -17,6 +17,8 @@ export interface Song {
   notes: Note[]
   /** Loop length in seconds: the latest end of track (or last event), so a piece authored to a bar line loops cleanly. */
   length: number
+  /** Loop start in seconds (default 0): after the first pass, play resumes here and runs to `length` again. */
+  start?: number
 }
 export type Parsed = { ok: true; song: Song } | { ok: false; error: string }
 
@@ -171,4 +173,21 @@ function read(b: Uint8Array): Song {
   for (const [id, list] of open) for (const start of list) close(id >> 7, id & 127, start, Math.max(end, start.tick))
   notes.sort((x, y) => x.time - y.time || x.channel - y.channel || x.key - y.key)
   return { notes, length: seconds(end) }
+}
+
+/** Below this (s) two times count as equal: loop points are written as decimals of exact tick times. */
+const epsilon = 1e-6
+/**
+ * Apply loop points (seconds) to a parsed song: notes that start at or after `end` are dropped and notes still
+ * sounding at `end` are shortened to stop there, so no note hangs over the seam. Points outside the song, or with
+ * `end <= start`, leave the song as it is (whole-file loop).
+ */
+export function loop(song: Song, points: { start: number; end: number } | undefined): Song {
+  if (!points) return song
+  const { start, end } = points
+  if (!(start >= 0) || !(end > start + epsilon) || start >= song.length - epsilon) return song
+  const notes: Note[] = []
+  for (const n of song.notes)
+    if (n.time < end - epsilon) notes.push(n.time + n.length > end ? { ...n, length: end - n.time } : n)
+  return { notes, length: end, start }
 }

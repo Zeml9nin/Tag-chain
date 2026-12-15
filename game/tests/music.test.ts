@@ -1,9 +1,10 @@
 // Music player: MIDI parser, look-ahead sequencer on a fake clock, and the music registry.
-import { expect, it } from 'vitest'
-import { parse, type Note, type Song } from '../src/audio/midi'
+import { expect, it, vi } from 'vitest'
+import { loop, parse, type Note, type Song } from '../src/audio/midi'
 import { Sequencer, ahead, drum, family } from '../src/audio/synth'
-import { pick } from '../src/audio/control'
+import { musicKey, musicOn, pick, readMusic, toggleMusic } from '../src/audio/control'
 import { content } from '../src/content'
+import { Player } from '../src/audio/player'
 
 const shipped = import.meta.glob<string>('../src/audio/music/*.mid', { query: '?inline', import: 'default', eager: true })
 /** Bytes of a shipped .mid file, by the file name at the end of its URL. */
@@ -180,4 +181,187 @@ it('registers a readable piece for every use, and rotates when a use has several
   expect([0, 1, 2].map((t) => pick(two, 'chase', t)!.id)).toEqual(['a', 'b', 'a'])
   expect(pick(two, 'result')).toBeUndefined()
   expect(() => content.music.register({ id: 'movin-on', uses: ['chase'], file: 'x.mid' })).toThrow()
+})
+
+it('loops between loop points: the intro once, no note hanging over the seam, the next pass on time', () => {
+  // Intro 0..2 s, loop 2..4 s. The note at 3.5 s would ring to 4.5 s; the note at 4.2 s lies past the loop end.
+  const n = (time: number, length: number, key: number): Note => ({ time, length, key, velocity: 100, channel: 0, program: 0 })
+  const raw: Song = { notes: [n(0, 0.5, 50), n(1, 0.5, 51), n(2, 0.5, 60), n(3, 0.4, 61), n(3.5, 1, 62), n(4.2, 0.3, 63)], length: 4.5 }
+  const s = loop(raw, { start: 2, end: 4 })
+  expect(s.length).toBe(4)
+  expect(s.start).toBe(2)
+  expect(s.notes.map((x) => x.key)).toEqual([50, 51, 60, 61, 62])
+  expect(s.notes.every((x) => x.time + x.length <= 4 + 1e-9)).toBe(true)
+  expect(raw.notes[4].length).toBe(1) // the parsed song is left as it was
+  const seq = new Sequencer(s, 10)
+  const got: [number, number, number][] = []
+  let clock = 10
+  for (let i = 0; i < 400; i++) {
+    seq.advance(clock, clock + ahead, (x, when) => got.push([x.key, when, x.length]))
+    clock += 0.025 + (i % 3) * 0.004
+  }
+  // First pass from 0, then passes of 2 s that start at the loop start, each exactly one span after the last.
+  expect(got.slice(0, 5).map(([k]) => k)).toEqual([50, 51, 60, 61, 62])
+  const keys = got.slice(5).map(([k]) => k)
+  expect(keys.length).toBeGreaterThan(9)
+  keys.forEach((k, i) => expect(k).toBe([60, 61, 62][i % 3]))
+  got.slice(2).forEach(([, when], i) => expect(when).toBeCloseTo(10 + 2 + Math.floor(i / 3) * 2 + [0, 1, 1.5][i % 3]))
+  // Each note ends by the seam that follows it: nothing is left sounding into the next pass.
+  for (const [, when, length] of got) {
+    const seam = 10 + 4 + Math.max(0, Math.ceil((when - 10 - 4 + 1e-9) / 2)) * 2
+    expect(when + length).toBeLessThanOrEqual(seam + 1e-9)
+  }
+  // After a long stall only the window from now on plays, still on the loop grid, never the intro again.
+  const late = new Sequencer(s, 0)
+  const after: [number, number][] = []
+  late.advance(0, 0.1, (x, when) => after.push([x.key, when]))
+  late.advance(101, 103, (x, when) => after.push([x.key, when]))
+  expect(after).toEqual([[50, 0], [61, 101], [62, 101.5], [60, 102]])
+  // Points outside the song are ignored, and a loop start after the last note falls back to the whole piece.
+  expect(loop(raw, { start: 5, end: 6 })).toBe(raw)
+  expect(loop(raw, { start: 3, end: 2 })).toBe(raw)
+  expect(loop(raw, undefined)).toBe(raw)
+  const tail = new Sequencer({ notes: [n(0, 0.1, 70)], length: 2, start: 1 }, 0)
+  const once: number[] = []
+  tail.advance(0, 4.5, (_, when) => once.push(when))
+  expect(once).toEqual([0, 2, 4])
+})
+
+it('ships the loop pieces cut so a note starts on the loop start and nothing passes the loop end', () => {
+  const looped = content.music.all().filter((p) => p.loop)
+  expect(looped.map((p) => p.id).sort()).toEqual(['grieg-hall-of-the-mountain-king', 'mozart-rondo-alla-turca'])
+  for (const p of looped) {
+    const r = parse(bytesOf(p.file))
+    expect(r.ok, p.id).toBe(true)
+    if (!r.ok) continue
+    // The file ends at the loop end (it was cut there), so nothing after the seam is downloaded.
+    expect(r.song.length, p.id).toBeCloseTo(p.loop!.end, 5)
+    const s = loop(r.song, p.loop)
+    expect(s.start, p.id).toBe(p.loop!.start)
+    expect(s.notes.some((n) => Math.abs(n.time - p.loop!.start) < 1e-3), p.id).toBe(true)
+    expect(s.notes.every((n) => n.time + n.length <= p.loop!.end + 1e-6), p.id).toBe(true)
+    expect(p.uses, p.id).toEqual(['chase'])
+  }
+})
+
+it('the run-screen sound button flips the same stored setting as the menu switch', () => {
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) })
+  try {
+    const before = musicOn()
+    expect(toggleMusic()).toBe(!before)
+    expect(musicOn()).toBe(!before)
+    expect(store.get(musicKey)).toBe(before ? 'off' : 'on')
+    // A reload reads the same key: the menu checkbox and the button show what was chosen.
+    expect(readMusic(localStorage)).toBe(!before)
+    expect(toggleMusic()).toBe(before)
+    expect(store.get(musicKey)).toBe(before ? 'on' : 'off')
+    expect(readMusic(localStorage)).toBe(before)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('never throws on damaged copies of the shipped loop pieces', () => {
+  let seed = 11
+  for (const p of content.music.all().filter((x) => x.loop)) {
+    const good = bytesOf(p.file)
+    for (let i = 0; i < 60; i++) {
+      const noise = good.slice()
+      for (let j = 14; j < noise.length; j++) if (((seed = (seed * 48271) % 2147483647) & 31) === 0) noise[j] = seed & 255
+      expect(() => {
+        const r = parse(noise)
+        if (r.ok) new Sequencer(loop(r.song, p.loop), 0).advance(0, 200, () => {})
+      }).not.toThrow()
+      expect(() => parse(good.slice(0, (seed % good.length) + 1))).not.toThrow()
+    }
+  }
+})
+
+/** A silent stand-in for an AudioContext: every node method is a no-op that returns the node (enough for the synth). */
+function fakeContext() {
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} })
+  const node = (): Record<string, unknown> => {
+    const n: Record<string, unknown> = { gain: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }
+    n.connect = () => n
+    n.disconnect = () => {}
+    return n
+  }
+  return {
+    currentTime: 0,
+    sampleRate: 8000,
+    state: 'suspended',
+    destination: node(),
+    createGain: node,
+    createDynamicsCompressor: node,
+    createBuffer: (_c: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
+  } as unknown as AudioContext
+}
+
+it('keeps only the parsed piece last cued, fetches each file once, and plays every piece in turn again', async () => {
+  const pieces = content.music.all()
+  const fetched: string[] = []
+  const get = async (url: string) => {
+    fetched.push(url)
+    const bytes = bytesOf(url)
+    return new Response(bytes.slice().buffer)
+  }
+  const player = new Player(fakeContext(), get)
+  try {
+    // Two rounds through every piece, as cues take turns across many runs.
+    for (let round = 0; round < 2; round++)
+      for (const p of pieces) {
+        await player.play(p)
+        expect(player.synth.playing).toBe(p.id)
+        // A run after run of cues never piles up parsed songs: only the current one is kept.
+        expect(player.held).toBe(1)
+      }
+    expect(fetched.length).toBe(pieces.length)
+    await player.play(undefined)
+    expect(player.synth.playing).toBe('')
+  } finally {
+    player.synth.close()
+  }
+})
+
+it('fetches a piece again on its next cue after a failed download', async () => {
+  const p = content.music.all()[0]
+  let fail = true
+  const get = async (url: string) => (fail ? new Response(null, { status: 503 }) : new Response(bytesOf(url).slice().buffer))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const player = new Player(fakeContext(), get)
+  try {
+    await player.play(p)
+    expect(player.synth.playing).toBe('')
+    fail = false
+    await player.play(p)
+    expect(player.synth.playing).toBe(p.id)
+  } finally {
+    player.synth.close()
+    warn.mockRestore()
+  }
+})
+
+it('preloads the next piece for the loading screen and reports a failed file as skipped', async () => {
+  const p = content.music.all()[0]
+  let fail = true
+  const fetched: string[] = []
+  const get = async (url: string) => {
+    fetched.push(url)
+    return fail ? new Response(null, { status: 503 }) : new Response(bytesOf(url).slice().buffer)
+  }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const player = new Player(fakeContext(), get)
+  try {
+    expect(await player.preload(p)).toBe(false)
+    fail = false
+    expect(await player.preload(p)).toBe(true)
+    // The cue after the loading screen plays the parsed piece without fetching it again.
+    await player.play(p)
+    expect(player.synth.playing).toBe(p.id)
+    expect(fetched.length).toBe(2)
+  } finally {
+    player.synth.close()
+    warn.mockRestore()
+  }
 })

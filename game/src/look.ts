@@ -52,4 +52,6 @@ export interface StreetLook {
 export interface CharacterLook {
   build(parent: T.Object3D, design: Design, tier: Tier): Model
   dispose(): void
+  /** Front and back cloth panels (runner hoodie, chaser pixel pattern), shared with the street crowd. */
+  cloth?: T.Texture
 }

@@ -65,11 +65,26 @@ content.obstacles.register({id:'car',kind:'car',color:0x187599})
 content.obstacles.register({ id: 'pixel', kind: 'officer', color: 0x778451 })
 content.obstacles.register({ id: 'hoodie', kind: 'runner', color: 0x4a5566 })
 content.obstacles.register({ id: 'hoodie-pixel', kind: 'runner', color: 0x778451 })
-// Music (src/audio/music, game/ASSETS.md): CC0 Standard MIDI Files. Pieces sharing a use take turns.
+// Music (src/audio/music, game/ASSETS.md): CC0 and public-domain Standard MIDI Files. Pieces sharing a use take turns.
 content.music.register({ id: 'frantic-boss-battle', uses: ['chase'], file: new URL('./audio/music/frantic-boss-battle.mid', import.meta.url).href })
 content.music.register({ id: 'mine-all-mine', uses: ['chase'], file: new URL('./audio/music/mine-all-mine.mid', import.meta.url).href })
 content.music.register({ id: 'movin-on', uses: ['chase'], file: new URL('./audio/music/movin-on.mid', import.meta.url).href })
 content.music.register({ id: 'maybe', uses: ['chase'], file: new URL('./audio/music/maybe.mid', import.meta.url).href })
 content.music.register({ id: 'lighthearted-battle-theme', uses: ['chase'], file: new URL('./audio/music/lighthearted-battle-theme.mid', import.meta.url).href })
+// Public-domain piano pieces (Mutopia editions), cut to an opening plus a section that loops (seconds, see Piece.loop).
+// Grieg: bars 25-64 of the original; the 154 bpm bars 49-64 repeat. Mozart: the A minor theme once, then the A major
+// alla turca episode (to the return of the theme) repeats.
+content.music.register({
+  id: 'grieg-hall-of-the-mountain-king',
+  uses: ['chase'],
+  file: new URL('./audio/music/grieg-hall-of-the-mountain-king.mid', import.meta.url).href,
+  loop: { start: 41.739072, end: 66.674112 },
+})
+content.music.register({
+  id: 'mozart-rondo-alla-turca',
+  uses: ['chase'],
+  file: new URL('./audio/music/mozart-rondo-alla-turca.mid', import.meta.url).href,
+  loop: { start: 48, end: 128 },
+})
 content.music.register({ id: 'do-you-remember', uses: ['menu', 'result'], file: new URL('./audio/music/do-you-remember.mid', import.meta.url).href })
 content.music.register({ id: 'ukr-oi-khodyt-son', uses: ['menu', 'result'], file: new URL('./audio/music/ukr-oi-khodyt-son.mid', import.meta.url).href })

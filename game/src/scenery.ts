@@ -4,6 +4,7 @@ import { length, Route, type Section } from './routes'
 import { places, stairs, steps, stepped } from './places'
 import type { Tier, StreetLook } from './look'
 import { Mesher, type UV } from './skins/kit'
+import { concourseBay, concourseColumns, concourseFirst, shopStart, shopUnit, stairWidth, undergroundFixtures, undergroundKinds, type Fixture } from './visual/underground'
 type V = [number, number, number]
 /** Order the lower corners as seen from the street. Increasing U then always points screen-right. */
 export function shopWall(mesh: Mesher, a: V, b: V, height: number, reverse: boolean, uv: UV, tint: number) {
@@ -20,9 +21,46 @@ export const pavementKerb = -3
 export const pavementRoad = [-6.2, -10.8]
 /** Cross roads of a crossing section (each car row and the van's stop) and a turn's van side street. */
 export function crossRoads(s: Section) {
-  const roads = s.items.filter((a) => a.vehicle).map((a) => a.z)
+  // Rules 6: two carriageway items share one cross road (`road`); the near one stands for it.
+  const roads = s.items.filter((a) => a.vehicle && (!a.flow || a.flow.dir === 1)).map((a) => a.road ?? a.z)
   if (s.van) roads.push(s.van.z)
   return roads.sort((a, b) => a - b)
+}
+/** Kerb lane of the parked cars (street and turn), either side of the lanes: the widest car (1.8 m) keeps its tyres 10 cm off the kerb at 5.6 m. */
+export const kerbLane = 4.6
+/** Whether the kerb slot j metres into section `index` on side e holds a parked car (otherwise a road sign). */
+export function kerbParked(index: number, j: number, e: number) {
+  return (index * 7 + j / 6 + (e + 1)) % 5 < 3
+}
+/** Paint of a lite parked car. */
+function kerbTint(index: number, j: number, e: number) {
+  return [0x8a2f2f, 0x2f4f7a, 0xbfbfbf, 0x2f2f33, 0x5a6a3a][(index + Math.floor(j / 18) + e + 2) % 5]
+}
+/** A parked car at the kerb: path x and distance, heading with the traffic of its side, seeded key and box tint. */
+export type Kerb = { x: number; d: number; yaw: number; key: number; tint: number }
+/**
+ * Cars parked along the kerb of a street or turn section, nearest first (by distance along the path). Right-hand
+ * traffic: on the right (x > 0) they face away from the camera (yaw 0, front towards -z), on the left towards it.
+ * Lite draws them with its shared low-poly body, medium and max as fleet cars (both in the crowd). Keys are negative, so
+ * they never share a roll with the cars that block.
+ */
+export function kerbCars(s: Section): Kerb[] {
+  const cars: Kerb[] = []
+  if (s.index < 0 || (s.type.id !== 'street' && s.type.id !== 'turn')) return cars
+  const start = s.index * length
+  for (let j = 6; j < length - 6; j += 18)
+    for (const e of [-1, 1]) {
+      const d = start + j
+      if ((s.van && Math.abs(d - s.van.z) < 9) || !kerbParked(s.index, j, e)) continue
+      cars.push({
+        x: e * kerbLane,
+        d,
+        yaw: e > 0 ? 0 : Math.PI,
+        key: -1 - (s.index * 64 + (j / 6) * 2 + (e > 0 ? 1 : 0)),
+        tint: kerbTint(s.index, j, e),
+      })
+    }
+  return cars
 }
 /** Half-width of a cross road along the path. */
 export const crossHalf = 4
@@ -68,13 +106,36 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   const road = surface(photo?.asphalt, photo?.normal),
     wall = material(photo?.facades),
     paint = material()
+  // Photo facades keep their texture into the distance: the haze takes at most half of a wall, so far walls stay
+  // buildings in front of the sharp skyline painting instead of fading into blank pale slabs.
+  if (photo) {
+    wall.customProgramCacheKey = () => 'facade-haze'
+    wall.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <fog_fragment>',
+        '#ifdef USE_FOG\n gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.5*smoothstep(fogNear,fogFar,vFogDepth));\n#endif',
+      )
+    }
+  }
   const pavement = surface(photo?.paving, photo?.tiles)
   // Lit flat colours for walls and props that should darken with the place's light (tunnel, courtyard).
   const shade = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   const specials = new Map<string, T.MeshBasicMaterial>()
   const props = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshLambertMaterial(), 900)
+  // Tunnel tubes stay bright when the tiles light the underpass (medium and max); lite draws them in paint.
+  const glow = lite ? paint : material()
   props.frustumCulled = false
   scene.add(props)
+  // Medium and max: round poles and bollards, and tree crowns, in place of boxes (lite keeps its boxes).
+  const rods = lite ? undefined : new T.InstancedMesh(rodGeometry(), new T.MeshLambertMaterial(), 400)
+  const crowns = lite ? undefined : new T.InstancedMesh(crownGeometry(), new T.MeshLambertMaterial({ vertexColors: true }), 160)
+  for (const m of [rods, crowns])
+    if (m) {
+      m.frustumCulled = false
+      m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(m.count * 3), 3)
+      m.count = 0
+      scene.add(m)
+    }
   const dummy = new T.Object3D(),
     color = new T.Color()
   let tiles: ReturnType<typeof import('./visual/tiles').streetTiles> | undefined
@@ -83,9 +144,57 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     tiles.attach(road, 'road')
     tiles.attach(pavement, 'paving')
     tiles.attach(wall, 'wall')
-    const shops = specials.get('shops')
-    if (shops) tiles.attach(shops, 'wall')
+    // Places other than the street (courtyard, park, underpass), kerbs and markings, lit boxes and walls.
+    tiles.attach(paint, 'place')
+    tiles.attach(shade, 'actor')
+    tiles.attach(props.material, 'actor')
+    for (const [detail, mat] of specials) tiles.attach(mat, detail === 'shops' ? 'wall' : 'place')
     key = ''
+  }
+  /** A route sheet (tunnel-lit like the place that uses it), created and downloaded the first time it is needed. */
+  function sheetOf(detail: string) {
+    if (!photo?.detail) return undefined
+    if (!specials.has(detail)) {
+      const mat = material()
+      tiles?.attach(mat, detail === 'shops' ? 'wall' : 'place')
+      specials.set(detail, mat)
+      photo
+        .detail(detail)
+        .then((tex) => {
+          mat.map = tex
+          mat.needsUpdate = true
+        })
+        .catch(() => {})
+    }
+    return specials.get(detail)
+  }
+  /** Shop fronts that glow by themselves in the arcade: the shops sheet on an unlit material outside the tiles. */
+  let litShops: T.MeshBasicMaterial | undefined
+  function shopsLit() {
+    if (!photo?.detail) return undefined
+    if (!litShops) {
+      const mat = (litShops = material())
+      photo
+        .detail('shops')
+        .then((tex) => {
+          mat.map = tex
+          mat.needsUpdate = true
+        })
+        .catch(() => {})
+    }
+    return litShops
+  }
+  /**
+   * Loading screen (render.ts prepare): every route sheet with its map in place before the run, so no sheet is
+   * downloaded, decoded or uploaded, and no sheet material recompiled, when its place first comes into view.
+   */
+  async function prepare() {
+    if (!photo?.detail) return []
+    const names = ['shops', 'courtyard', 'park', 'underpass']
+    const mats = [...names.map((n) => sheetOf(n)!), shopsLit()!]
+    await Promise.all(names.map((n) => photo.detail!(n)))
+    // The sheets' own `then` (registered first) has set each map by now.
+    return mats.filter((m) => m.map)
   }
   let key = ''
   function rebuild(z: number) {
@@ -104,19 +213,41 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     for (const node of group.children) if (node instanceof T.Mesh) node.geometry.dispose()
     group.clear()
     props.count = 0
+    if (rods) rods.count = 0
+    if (crowns) crowns.count = 0
     const point = (x: number, y: number, d: number): V => {
       const p = path(x, d)
       return [p.x, y, p.z]
     }
-    function box(x: number, y: number, d: number, w: number, h: number, l: number, tint: number) {
-      if (props.count >= 900) return
+    /** One instance of `into` (default the box props), centred at (x, y, d), rolled by `tilt` about the path. */
+    function box(x: number, y: number, d: number, w: number, h: number, l: number, tint: number, tilt = 0, into: T.InstancedMesh = props) {
+      if (into.count >= into.instanceMatrix.count) return
       const p = path(x, d)
       dummy.position.set(p.x, y, p.z)
-      dummy.rotation.y = p.yaw
+      dummy.rotation.set(0, p.yaw, tilt)
       dummy.scale.set(w, h, l)
       dummy.updateMatrix()
-      props.setMatrixAt(props.count, dummy.matrix)
-      props.setColorAt(props.count++, color.setHex(tint))
+      into.setMatrixAt(into.count, dummy.matrix)
+      into.setColorAt(into.count++, color.setHex(tint))
+    }
+    /**
+     * Medium and max tree: a round trunk and an irregular leafy crown (darker underneath), sized and
+     * tinted by a seed so a row of them never repeats exactly.
+     */
+    function tree(x: number, d: number, seed: number) {
+      const k = (seed * 7919) % 13,
+        h = 3.2 + (k % 4) * 0.35,
+        r = 3.0 + (k % 5) * 0.3
+      rod(x, h / 2, d, 0.3, h, 0x4a3a2c)
+      box(x, h + r * 0.38, d, r, r * 1.15, r * (0.9 + (k % 3) * 0.08), [0x4a7236, 0x3f6630, 0x587c3e, 0x4d6b34][k % 4], 0, crowns)
+    }
+    /** Upright round piece (pole, bollard, trunk): a box on lite. */
+    const rod = (x: number, y: number, d: number, w: number, h: number, tint: number) => box(x, y, d, w, h, w, tint, 0, rods)
+    /** Street lamp at x on a pavement at height y: round pole, a dark head reaching towards the road, warm lens. */
+    function lamp(x: number, y: number, d: number, toward: number) {
+      rod(x, y + 2.4, d, 0.13, 4.8, 0x3d4247)
+      box(x + toward * 0.6, y + 4.76, d, 1.1, 0.1, 0.26, 0x2c3035)
+      box(x + toward * 0.82, y + 4.7, d, 0.56, 0.02, 0.2, 0xffedb5)
     }
     const surfaces = new Map<T.Material, Mesher>()
     function mesh(mat: T.Material) {
@@ -142,13 +273,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       tiles?.roof(x, d, span, h)
       const s = Math.sign(x)
       const u = (j % 24) / 48,
-        v = j % 36 === 0 ? 0.125 : 0.5625
+        v = j % 36 === 0 ? 0.125 : 0.5625,
+        w = (0.5 * span) / 12
       const tint = photo ? 0xffffff : [0xf8c389, 0xa6c8c0, 0xcc9b83][Math.floor(j / 12) % 3]
       for (let y = 4; y < h; y += 4)
-        shopWall(mesh(wall), point(x, y, d), point(x, y, d + span), 4, s > 0, [u, v + 0.19, u + 0.5, v + 0.34], tint)
+        shopWall(mesh(wall), point(x, y, d), point(x, y, d + span), 4, s > 0, [u, v + 0.19, u + w, v + 0.34], tint)
       const shop = shops && specials.get('shops')
       shopWall(mesh(shop || wall), point(x, 0, d), point(x, 0, d + span), 4, s > 0,
-        shop && photo ? [0.002, 0.503, 0.248, 0.747] : [u, v, u + 0.5, v + 0.187], tint)
+        shop && photo ? [0.002, 0.503, 0.248, 0.747] : [u, v, u + w, v + 0.187], tint)
       if (lite) for (let y = 6; y < h; y += 8) side(paint, x - s * 0.02, d + 2, d + span - 2, y, y + 1.4, 0x496782)
     }
     /** Facades of a side street, perpendicular to the path, from x0 outwards on one side. */
@@ -171,15 +303,266 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     }
     /** Traffic light pole with a dark head and a blue crossing sign (lights themselves are drawn live by the crowd). */
     function signal(x: number, d: number) {
-      box(x, 1.6, d, 0.13, 3.2, 0.13, 0x30343c)
-      box(x, 3.0, d, 0.32, 0.9, 0.3, 0x1b1d22)
-      box(x, 2.15, d - 0.08, 0.6, 0.6, 0.05, 0x1f5fbf)
-      box(x, 2.15, d - 0.11, 0.3, 0.3, 0.02, 0xf4f4f4)
+      if (lite) {
+        box(x, 1.6, d, 0.13, 3.2, 0.13, 0x30343c)
+        box(x, 3.0, d, 0.32, 0.9, 0.3, 0x1b1d22)
+        box(x, 2.15, d - 0.08, 0.6, 0.6, 0.05, 0x1f5fbf)
+        box(x, 2.15, d - 0.11, 0.3, 0.3, 0.02, 0xf4f4f4)
+        return
+      }
+      // Round pole, a slim lamp head with a sun visor, and a plain blue crossing sign with
+      // a white rim and a white field (no symbol, no text).
+      rod(x, 1.75, d, 0.11, 3.5, 0x3a3f45)
+      box(x, 3.05, d - 0.045, 0.26, 0.8, 0.22, 0x1b1d22)
+      box(x, 3.49, d - 0.16, 0.28, 0.03, 0.14, 0x1b1d22)
+      box(x, 2.2, d - 0.08, 0.52, 0.52, 0.03, 0xf4f4f4)
+      box(x, 2.2, d - 0.1, 0.46, 0.46, 0.02, 0x1f5fbf)
+      box(x, 2.18, d - 0.115, 0.22, 0.24, 0.01, 0xf4f4f4)
     }
-    /** Parked car along the kerb, long axis along the path. */
-    function parked(x: number, d: number, tint: number) {
-      box(x, 0.55, d, 1.7, 0.6, 4.1, tint)
-      box(x, 1.05, d + 0.3, 1.5, 0.48, 2.2, 0x223140)
+    /** A standing fixture of an underground hall (see `undergroundFixtures`), at the section start. */
+    function fixture(f: Fixture, start: number, floor: number) {
+      const d = start + f.d,
+        e = Math.sign(f.x)
+      if (f.kind === 'column') {
+        const concourse = f.w > 0.5
+        box(f.x, floor + f.h / 2, d, f.w, f.h, f.l, concourse ? 0xe9e1d1 : 0xe2ded6)
+        box(f.x, floor + 0.15, d, f.w + 0.16, 0.3, f.l + 0.16, concourse ? 0x4a4640 : 0x3a3c42)
+        if (concourse) box(f.x, floor + f.h - 0.62, d, f.w + 0.26, 0.24, f.l + 0.26, 0xbcb3a2)
+        else box(f.x, floor + 1.25, d, f.w + 0.02, 0.06, f.l + 0.02, 0xc8962e)
+        return
+      }
+      if (f.kind === 'stall' || f.kind === 'news') {
+        // A wooden counter against the shop fronts with flowers or a rack of magazines (no lettering).
+        box(f.x, floor + 0.45, d, f.w, 0.9, f.l, 0x5a4030)
+        if (f.kind === 'stall') {
+          box(f.x, floor + 0.93, d, f.w - 0.1, 0.06, f.l - 0.1, 0x3f7a34)
+          for (let k = 0; k < (lite ? 3 : 6); k++)
+            box(f.x - e * 0.04 * (k % 2), floor + 1.06, d - f.l / 2 + 0.2 + (k * (f.l - 0.4)) / (lite ? 2 : 5), 0.4, 0.2, 0.24,
+              [0xd8304a, 0xf0c830, 0xf080b0, 0xf4f0ea][k % 4])
+        } else {
+          box(f.x + e * 0.22, floor + 1.4, d, 0.08, 1.0, f.l, 0x2c3036)
+          for (let r = 0; r < (lite ? 2 : 3); r++)
+            for (let c = 0; c < (lite ? 3 : 5); c++)
+              box(f.x + e * 0.16, floor + 1.08 + r * 0.3, d - f.l / 2 + 0.25 + (c * (f.l - 0.5)) / (lite ? 2 : 4), 0.03, 0.24, 0.2,
+                [0xc8d8e8, 0xe8c040, 0xd85a4a, 0x6ab0d8, 0xf0ece4][(r * 2 + c) % 5])
+        }
+        tiles?.pool(f.x * 0.9, d, 1.3, 0.62)
+        return
+      }
+      if (f.kind === 'booth') {
+        // A closed kiosk in the side aisle: a dark body and a warm lit window facing the lanes.
+        box(f.x, floor + f.h / 2, d, f.w, f.h, f.l, 0x5c636c)
+        box(f.x, floor + f.h + 0.06, d, f.w + 0.12, 0.12, f.l + 0.12, 0x3a3f46)
+        box(f.x - e * (f.w / 2 + 0.005), floor + 1.45, d, 0.02, 0.7, f.l - 0.5, 0xf3dfaa)
+        tiles?.pool(f.x - e * 1.2, d, 1.5, 0.6)
+        return
+      }
+      // Bench: seat and back.
+      box(f.x, floor + 0.45, d, f.w, 0.08, f.l, 0x7a5a3c)
+      box(f.x + e * 0.22, floor + 0.7, d, 0.06, 0.45, f.l, 0x7a5a3c)
+      box(f.x, floor + 0.2, d, f.w - 0.1, 0.4, 0.1, 0x3a3c42)
+    }
+    /**
+     * Underground variants (arcade, bent underpass, concourse): stairs down and up as in the underpass, a hall of the
+     * place's width and height between them in 3 m pieces (so walls, floor and ceiling follow a bend without gaps),
+     * and each type's own fittings and entry landmark. Street level continues above, around the stairwells.
+     */
+    function deep(s: Section, start: number) {
+      const kind = s.type.id,
+        place = places.get(kind),
+        w = place.walls[0],
+        floor = place.floor,
+        top = floor + place.ceiling,
+        sw = stairWidth(kind),
+        under = sheetOf('underpass'),
+        from = start + stairs,
+        to = start + length - stairs
+      const tile = (n: number) => (under ? cell(n) : undefined)
+      // Stairs: treads, risers with a yellow nosing, from street level down to the hall floor and up again.
+      for (let k = 0; k < steps; k++)
+        for (const [a, b, up] of [
+          [(k * stairs) / steps, ((k + 1) * stairs) / steps, false],
+          [length - ((k + 1) * stairs) / steps, length - (k * stairs) / steps, true],
+        ] as const) {
+          const y = floor * stepped(up ? b - 0.01 : a + 0.01)
+          flat(under ?? paint, -sw, sw, start + a, start + b, y, under ? 0xffffff : 0x9a9690, tile(4))
+          const edge = up ? start + b : start + a,
+            prev = floor * (k / steps)
+          across(paint, -sw, sw, edge, y, prev, 0xd6d0c4)
+          flat(paint, -sw, sw, edge - 0.05, edge + 0.05, Math.max(y, prev) + 0.003, 0xf2d35a)
+        }
+      for (const e of [-1, 1]) {
+        // Stairwell walls and railings, the street level beside them, facades above.
+        for (const [a, b] of [
+          [0, stairs],
+          [length - stairs, length],
+        ]) {
+          side(shade, e * sw, start + a, start + b, floor, 0.9, 0xb8b2a8)
+          box(e * (sw + 0.05), 1.0, start + (a + b) / 2, 0.08, 0.08, stairs, 0x3a4048)
+          flat(pavement, e * sw, e * 8.6, start + a, start + b, 0.15, photo ? 0xe0ded8 : 0xcac6b9)
+        }
+        for (let j = 0; j < length; j += 12) facade(e * 8.5, start + j, 12, 14 + ((j / 12 + e + 2) % 3) * 3, j)
+      }
+      // Portal headers at the foot of both stairs; a hall wider than its stairs is closed beside them.
+      for (const d of [from, to]) {
+        across(shade, -sw, sw, d, top, 0.15, 0x5e6068)
+        if (w > sw) for (const e of [-1, 1]) across(shade, e * sw, e * w, d, floor, 0.15, kind === 'concourse' ? 0x8c8478 : 0x6a6e76)
+      }
+      for (let j = stairs; j < length - stairs; j += 3) {
+        const d = start + j,
+          e = Math.min(to, d + 3)
+        // Street level over the hall, then the hall's lane edges.
+        flat(pavement, -8.6, 8.6, d, e, 0.15, photo ? 0xe0ded8 : 0xcac6b9)
+        if (j % 6 === 2)
+          for (const e2 of [-1, 1]) {
+            const x = (e2 * width(route, d)) / 2
+            flat(paint, x - 0.045, x + 0.045, d, e, floor + 0.02, 0xf2d35a)
+          }
+      }
+      for (const f of undergroundFixtures(kind, s.index)) fixture(f, start, floor)
+      if (kind === 'arcade') arcade(s, start, w, floor, top, sw, under)
+      else if (kind === 'underpass-turn') bentUnderpass(s, start, w, floor, top, sw, under)
+      else concourse(s, start, w, floor, top, sw, under)
+    }
+    /**
+     * Arcade: a polished floor, shop fronts that glow by themselves (photo sheet) under coloured fascia bands, tiled
+     * pilasters, square columns, two lines of cool strip lights and warm light spilling from the shops; a canopy
+     * frame and a shop sign over the stairs down.
+     */
+    function arcade(s: Section, start: number, w: number, floor: number, top: number, sw: number, under?: T.Material) {
+      const tile = (n: number) => (under ? cell(n) : undefined),
+        lit = shopsLit(),
+        from = start + stairs,
+        to = start + length - stairs
+      for (let j = stairs; j < length - stairs; j += 3) {
+        const d = start + j,
+          e = Math.min(to, d + 3)
+        // Polished floor and a tiled ceiling, in slabs about as wide as they are long.
+        for (let x = -w; x < w - 0.01; x += w / 2) flat(under ?? paint, x, x + w / 2, d, e, floor, under ? 0xf2f3f6 : 0xa9adb3, tile(1))
+        for (const [l, r] of [[-w, -1.9], [-1.9, 1.9], [1.9, w]]) flat(under ?? shade, l, r, d, e, top, under ? 0xd8dde4 : 0xc6cad0, tile(0))
+        for (const x of [-1.7, 1.7]) flat(glow, x - 0.09, x + 0.09, d + 0.25, e - 0.25, top - 0.02, 0xeef5ff)
+        tiles?.patch(-2.9, d, 2.9, e, 0.66)
+        if (j % 6 === 2) tiles?.pool(0, d + 1.5, 2.6, 0.78)
+      }
+      const fronts = [0, 3, 4, 6, 5, 0],
+        fascia = [0xb24a3a, 0x2f6a5a, 0x3a5488, 0xc8a040, 0x6a3a7a],
+        glass = [0xf0d9a8, 0xc9e2e6, 0xf2c8a0, 0xd8e8c8]
+      for (const e of [-1, 1]) {
+        const x = e * w
+        let u = start + shopStart
+        side(under ?? shade, x, from, u, floor, top, under ? 0xe6e2da : 0xd8d4cc, tile(0))
+        for (let k = 0; u + shopUnit <= to - 0.2; u += shopUnit, k++) {
+          const n = (s.index * 5 + k * 3 + (e + 1) * 2) % 7,
+            closed = n === 6
+          if (lit && under) {
+            if (closed) shopWall(mesh(under), point(x, floor, u), point(x, floor, u + 3.4), 2.6, e > 0, cell(6), 0xd0d0d4)
+            else shopWall(mesh(lit), point(x, floor, u), point(x, floor, u + 3.4), 2.6, e > 0, cell(fronts[n]), 0xe8dcc6)
+          } else {
+            // Lite: a lit window over a dark kick panel with two mullions, or a grey shutter.
+            side(paint, x, u, u + 3.4, floor, floor + 0.5, 0x3a3d44)
+            side(closed ? shade : glow, x, u, u + 3.4, floor + 0.5, floor + 2.6, closed ? 0x8c9096 : glass[n % 4])
+            if (!closed) for (const m of [1.1, 2.3]) side(paint, x - e * 0.01, u + m, u + m + 0.07, floor + 0.5, floor + 2.6, 0x3a3d44)
+          }
+          side(paint, x, u, u + 3.4, floor + 2.6, top, fascia[(k + s.index) % 5])
+          if (!closed) side(glow, x - e * 0.012, u + 0.1, u + 3.3, floor + 2.5, floor + 2.58, 0xffe6b0)
+          side(under ?? shade, x, u + 3.4, u + shopUnit, floor, top, under ? 0xe6e2da : 0xd8d4cc, tile(0))
+          tiles?.patch(e * (w - 1.9), u, x, u + 3.4, closed ? 0.3 : 0.56)
+        }
+        side(under ?? shade, x, u, to, floor, top, under ? 0xe6e2da : 0xd8d4cc, tile(0))
+      }
+      // Canopy frame over the stairs down: four posts, eaves, rafters, and the shop sign across the front.
+      for (const e of [-1, 1]) {
+        for (const d of [start + 0.5, start + stairs - 0.4]) rod(e * (sw + 0.18), 1.65, d, 0.1, 3.3, 0x3b4047)
+        box(e * (sw + 0.18), 3.32, start + stairs / 2 + 0.05, 0.12, 0.12, stairs - 0.9, 0x3b4047)
+      }
+      for (let k = 0; k <= 4; k++) box(0, 3.36, start + 0.5 + (k * (stairs - 0.9)) / 4, 2 * sw + 0.48, 0.07, 0.07, 0x3b4047)
+      box(0, 3.25, start + 0.58, 3.9, 0.82, 0.1, 0x2c2f36)
+      if (photo) across(wall, -1.8, 1.8, start + 0.52, 2.9, 3.6, 0xffffff, [0.5176, 0.708, 0.6504, 0.7334])
+      else box(0, 3.25, start + 0.52, 3.5, 0.6, 0.02, 0xe0a040)
+    }
+    /**
+     * Bent underpass: the underpass tunnel along a turn's arc. Sea-green tiles under an ochre stripe, lamps across
+     * the path and wall lamps on the outer wall lead round the corner, chevrons through the bend; a blue board with
+     * an arrow over the stairs down.
+     */
+    function bentUnderpass(s: Section, start: number, w: number, floor: number, top: number, sw: number, under?: T.Material) {
+      const tile = (n: number) => (under ? cell(n) : undefined),
+        to = start + length - stairs,
+        outer = -s.turn || 1
+      for (let j = stairs; j < length - stairs; j += 3) {
+        const d = start + j,
+          e = Math.min(to, d + 3)
+        flat(under ?? paint, -w, w, d, e, floor, under ? 0xffffff : 0x7c7a78, tile(1))
+        for (const x of [-w, w]) {
+          side(under ?? shade, x, d, e, floor, floor + 1.4, under ? 0xb4d6c6 : 0x3f8a72, tile(0))
+          side(paint, x - Math.sign(x) * 0.01, d, e, floor + 1.4, floor + 1.55, 0xc8962e)
+          side(under ?? shade, x, d, e, floor + 1.55, top, under ? 0xeeeae0 : 0xd2cfc6, tile(0))
+        }
+        flat(under ?? shade, -w, w, d, e, top, under ? 0xb0b0b8 : 0x6a6c72, tile(5))
+        if (j % 6 === 2) {
+          flat(glow, -0.75, 0.75, d + 1.2, d + 1.5, top - 0.02, 0xfff2d0)
+          tiles?.pool(0, d + 1.35, 3)
+        } else {
+          // Wall lamp on the outer wall: a dark housing with a glowing face, and its pool of light.
+          box(outer * (w - 0.06), floor + 2.25, d + 1.5, 0.12, 0.26, 0.5, 0x2c3036)
+          side(glow, outer * (w - 0.125), d + 1.3, d + 1.7, floor + 2.16, floor + 2.34, 0xfff0c8)
+          tiles?.pool(outer * (w - 0.9), d + 1.5, 1.5, 0.52)
+          if (j >= 14 && j <= 88) {
+            // Chevron board through the bend: two yellow strokes pointing the way on a dark board.
+            const x = outer * (w - 0.07),
+              c = d + 1.2
+            box(outer * (w - 0.04), floor + 1.05, d + 1.5, 0.05, 0.7, 1.1, 0x1b1d22)
+            for (const [y0, y1, a0, a1] of [[0.78, 1.05, 0, 0.32], [1.05, 1.32, 0.32, 0]])
+              mesh(paint).quad(point(x, floor + y0, c + a0), point(x, floor + y0, c + a0 + 0.26), point(x, floor + y1, c + a1 + 0.26), point(x, floor + y1, c + a1), [0, 0, 1, 1], 0xf2c200)
+          }
+        }
+      }
+      box(0, 3.4, start + 0.6, 2 * sw + 0.6, 0.9, 0.14, 0x1f4fa0)
+      for (let k = 0; k < 3; k++) box(s.turn * (k * 0.5 - 0.5), 3.4, start + 0.52, 0.3, 0.3 + k * 0.12, 0.04, 0xf4f4f4)
+      for (const e of [-1, 1]) box(e * (sw + 0.2), 1.7, start + 0.6, 0.16, 3.4, 0.16, 0x3a4048)
+    }
+    /**
+     * Concourse: a wide hall with a darker stone band under the lanes, marble-like walls, rows of columns with
+     * capitals and beams, strip lights over lanes and aisles, booths and benches in the aisles, hanging boards, and
+     * daylight growing towards the stairs up; a stone portal with two lamps over the stairs down.
+     */
+    function concourse(s: Section, start: number, w: number, floor: number, top: number, sw: number, under?: T.Material) {
+      const tile = (n: number) => (under ? cell(n) : undefined),
+        to = start + length - stairs,
+        band = 3.4
+      for (let j = stairs; j < length - stairs; j += 3) {
+        const d = start + j,
+          e = Math.min(to, d + 3)
+        flat(under ?? paint, -band, band, d, e, floor, under ? 0xb4b0a8 : 0x8a8680, tile(1))
+        for (const k of [-1, 1]) flat(under ?? paint, k * band, k * w, d, e, floor, under ? 0xebe7df : 0xb8b4aa, tile(1))
+        for (const x of [-w, w]) {
+          side(under ?? shade, x, d, e, floor, floor + 1.1, under ? 0x8c8478 : 0x6c645a, tile(5))
+          side(under ?? shade, x, d, e, floor + 1.1, top, under ? 0xf2e8d4 : 0xd8ccb4, tile(5))
+        }
+        for (let x = -w; x < w - 0.01; x += (2 * w) / 5) flat(under ?? shade, x, x + (2 * w) / 5, d, e, top, under ? 0xb4b8c0 : 0x7a7e86, tile(5))
+        for (const x of lite ? [-2.1, 2.1] : [-2.1, 2.1, -5.9, 5.9]) flat(glow, x - 0.07, x + 0.07, d + 0.3, e - 0.3, top - 0.03, 0xf2f6ff)
+      }
+      for (let d = concourseFirst; d < length - stairs - 3; d += concourseBay) {
+        // Beams across the hall on every column line, and pools of light in the bays between them.
+        box(0, top - 0.22, start + d, 2 * w, 0.44, 0.5, 0xcfc8ba)
+        tiles?.pool(0, start + d + 4.5, 3.6, 0.74)
+        if ((d - concourseFirst) % (2 * concourseBay) === 0) for (const e of [-1, 1]) tiles?.pool(e * 5.9, start + d + 4.5, 2, 0.75)
+      }
+      for (const e of [-1, 1]) box(e * concourseColumns, top - 0.2, start + length / 2, 0.5, 0.4, length - 2 * stairs, 0xcfc8ba)
+      // Hanging boards over the lanes in two bays (plain faces, no lettering).
+      for (const d of [44.5, 80.5]) {
+        box(0, top - 0.72, start + d, 3.4, 0.46, 0.08, 0x1e2c48)
+        box(0, top - 0.72, start + d - 0.05, 3.0, 0.09, 0.02, 0xeef2f6)
+        for (const e of [-1, 1]) box(e * 1.4, top - 0.35, start + d, 0.03, 0.3, 0.03, 0x2c3036)
+      }
+      // Brighter towards the stairs up (their daylight starts at the foot); lamp light, never sun, inside the hall.
+      tiles?.patch(-w, to - 30, w, to - 8, 0.2, 0.62)
+      for (const e of [-1, 1]) {
+        box(e * (sw + 0.35), 1.95, start + 0.6, 0.7, 3.9, 0.7, 0x4a4640)
+        box(e * (sw + 0.35), 4.1, start + 0.6, 0.42, 0.42, 0.42, 0xfff0c8)
+      }
+      box(0, 3.65, start + 0.6, 2 * sw + 1.4, 0.55, 0.7, 0x4a4640)
+      box(0, 3.15, start + 0.22, 2 * sw - 0.4, 0.3, 0.04, 0xe8e2d4)
     }
     for (const s of route.slots) {
       if (s.index < 0) continue
@@ -188,14 +571,16 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         place = places.get(kind),
         before = places.get(route.typeAt(s.index - 1).id)
       if (tiles) {
-        const origin = path(0, start)
-        tiles.section(s.index, kind, origin.x, origin.z, origin.yaw)
+        // A turn whose bend is in the current frame: the tile follows the arc.
+        const origin = path(0, start),
+          bent = s.turn && Math.abs(path(0, start + length).yaw - origin.yaw) > 0.1 ? s.turn : 0
+        tiles.section(s.index, kind, origin.x, origin.z, origin.yaw, bent)
       }
       const own = ['courtyard', 'park', 'underpass'].includes(kind)
       const detail = kind === 'pavement' ? 'shops' : own ? kind : ''
       if (detail && photo?.detail && !specials.has(detail)) {
         const mat = material()
-        if (detail === 'shops') tiles?.attach(mat, 'wall')
+        tiles?.attach(mat, detail === 'shops' ? 'wall' : 'place')
         specials.set(detail, mat)
         photo
           .detail(detail)
@@ -219,6 +604,10 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         across(paint, -8.6, 8.6, start, lo, hi, 0xd8d2c4)
         flat(paint, -8.6, 8.6, start - 0.12, start + 0.12, hi + 0.004, 0xbdb6a8)
       }
+      if (undergroundKinds.includes(kind)) {
+        deep(s, start)
+        continue
+      }
       // ---------------------------------------------------------------- floor and edges, 3 m pieces
       for (let j = 0; j < length; j += 3) {
         const d = start + j
@@ -231,10 +620,17 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           if (j % 6 === 0) flat(paint, -8.6, -8.4, d, d + 2, 0.02, 0xf4eee2)
           side(paint, -14, d, d + 3, 0, 0.15, 0xe6e0d2)
           flat(pavement, -17, -14, d, d + 3, 0.15, photo ? 0xe0ded8 : 0xcac6b9)
-          if (j % 6 === 0) box(pavementKerb + 0.35, level + 0.45, d, 0.16, 0.9, 0.16, 0x2f3540)
-          if (j % 24 === 0) {
-            box(pavementKerb + 0.4, level + 2.4, d + 1.5, 0.12, 4.8, 0.12, 0x354455)
-            box(pavementKerb + 0.75, level + 4.8, d + 1.5, 0.95, 0.15, 0.4, 0xffedb5)
+          if (lite) {
+            if (j % 6 === 0) box(pavementKerb + 0.35, level + 0.45, d, 0.16, 0.9, 0.16, 0x2f3540)
+            if (j % 24 === 0) {
+              box(pavementKerb + 0.4, level + 2.4, d + 1.5, 0.12, 4.8, 0.12, 0x354455)
+              box(pavementKerb + 0.75, level + 4.8, d + 1.5, 0.95, 0.15, 0.4, 0xffedb5)
+            }
+          } else {
+            // Round bollards; lamps stand at the kerb edge and lean over the road, so a pole passing the camera
+            // stays slim at the screen edge.
+            if (j % 6 === 0) rod(pavementKerb + 0.3, level + 0.42, d, 0.15, 0.84, 0x2b3036)
+            if (j % 24 === 0) lamp(pavementKerb + 0.22, level, d + 1.5, -1)
           }
           continue
         }
@@ -296,7 +692,10 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           }
           flat(sheet ?? shade, -w, w, d, e, top, sheet ? 0xb0b0b8 : 0x6a6c72, sheet ? cell(5) : undefined)
           // Tube lights: unlit bright strips under the ceiling.
-          if (j % 6 === 2) flat(paint, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
+          if (j % 6 === 2) {
+            flat(glow, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
+            tiles?.pool(0, d + 0.9, 3)
+          }
           // Lane edges on the tunnel floor.
           if (j % 6 === 2)
             for (const e2 of [-1, 1]) {
@@ -317,7 +716,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           flat(sheet ?? paint, e * 5.2, e * 32, start, start + length, 0.01, sheet ? 0xffffff : 0x6f9a4c, sheet ? cell(2) : undefined)
           side(paint, e * 5.25, start, start + length, 0, 0.12, 0xb8ad98)
           side(sheet ?? paint, e * 32, start, start + length, 0, 3, sheet ? 0xffffff : 0x3e6a34, sheet ? cell(9) : undefined)
-          const rows = lite ? [7, 12] : max ? [7, 12, 17, 23] : [7, 12, 18]
+          const rows = lite ? [7, 12] : [7, 12, 18]
           for (let j = 0; j < length; j += 12)
             for (const [r, x] of rows.entries()) {
               const d = start + j + (r % 2) * 6 + 3
@@ -325,16 +724,22 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
                 box(e * x, 1.4, d, 0.3, 2.8, 0.3, 0x4a3a2c)
                 box(e * x, 3.9, d, 2.6, 2.4, 2.6, [0x3f6a34, 0x4f7a3a][r % 2])
               } else {
-                box(e * x, 1.6, d, 0.28, 3.2, 0.28, 0x4a3a2c)
-                box(e * x, 4.1, d, 2.8, 2.6, 2.8, [0x3f6a34, 0x4f7a3a, 0x5a8040][r % 3])
-                if (max) box(e * x, 5.6, d, 1.8, 1.4, 1.8, 0x5a8a44)
+                tiles?.canopy(e * x, d, 4.1, 1.4)
+                tree(e * x, d, (j / 12) * 5 + r * 3 + (e + 1))
               }
             }
           for (let j = 12; j < length; j += 24) {
             box(e * 5.9, 0.45, start + j, 0.6, 0.12, 1.8, 0x7a5a3c)
             box(e * 6.2, 0.75, start + j, 0.1, 0.5, 1.8, 0x7a5a3c)
           }
-          if (!lite) for (let j = 6; j < length; j += 24) box(e * 5.6, 2.2, start + j, 0.12, 4.4, 0.12, 0x2f3a30)
+          if (!lite)
+            for (let j = 6; j < length; j += 24) {
+              // Park lamp: slim round pole with a lantern on top.
+              rod(e * 5.6, 2.0, start + j, 0.1, 4.0, 0x2f3a30)
+              box(e * 5.6, 4.12, start + j, 0.26, 0.3, 0.26, 0x2f3a30)
+              box(e * 5.6, 4.1, start + j, 0.2, 0.22, 0.2, 0xffedb5)
+              box(e * 5.6, 4.31, start + j, 0.34, 0.06, 0.34, 0x2f3a30)
+            }
           for (const d of [start + 1, start + length - 1]) {
             box(e * 5.6, 1.4, d, 0.8, 2.8, 0.8, 0x9a958a)
             box(e * 5.6, 2.95, d, 1, 0.3, 1, 0x7a766c)
@@ -342,8 +747,24 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           }
         }
         // Gate arch over the entry: the landmark ahead.
-        box(0, 4.3, start + 1, 12, 0.35, 0.35, 0x2a3a2a)
-        box(0, 4.75, start + 1, 3.6, 0.6, 0.12, 0x3f6a34)
+        if (lite) {
+          box(0, 4.3, start + 1, 12, 0.35, 0.35, 0x2a3a2a)
+          box(0, 4.75, start + 1, 3.6, 0.6, 0.12, 0x3f6a34)
+        } else {
+          // A slim wrought-iron arch from pillar to pillar (eight straight pieces on a curve) and a
+          // plain dark green board with a light rim under the crown of the arch (no lettering).
+          const n = 8,
+            span = 11.2,
+            rise = 1.1
+          const at = (t: number) => [span * (t - 0.5), 3.05 + rise * Math.sin(Math.PI * t)]
+          for (let k = 0; k < n; k++) {
+            const [x0, y0] = at(k / n),
+              [x1, y1] = at((k + 1) / n)
+            box((x0 + x1) / 2, (y0 + y1) / 2, start + 1, Math.hypot(x1 - x0, y1 - y0) + 0.04, 0.12, 0.12, 0x23282a, Math.atan2(y1 - y0, x1 - x0))
+          }
+          box(0, 3.62, start + 1, 2.6, 0.62, 0.06, 0xd9d2bf)
+          box(0, 3.62, start + 0.96, 2.44, 0.48, 0.05, 0x2f5a34)
+        }
         continue
       }
       if (kind === 'courtyard') {
@@ -352,10 +773,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           flat(sheet ?? paint, e * carriageway, e * 8.5, start, start + length, 0.01, sheet ? 0xffffff : 0x7d9a5a, sheet ? cell(8) : undefined)
           for (let j = 0; j < length; j += 12) {
             const d = start + j
+            // Medium and max: one low block on the left opens the yard to the sun (a patch on the floor behind it).
+            const low = !lite && e < 0 && j === 48
+            tiles?.roof(e * 8.5, d, 12, low ? 4 : 16)
             if (sheet) {
               side(sheet, e * 8.5, d, d + 12, 0, 4, 0xffffff, cell(j % 24 === 0 ? 2 : 0))
-              for (let y = 4; y < 16; y += 4) side(sheet, e * 8.5, d, d + 12, y, y + 4, 0xffffff, cell(1))
-            } else {
+              if (!low) for (let y = 4; y < 16; y += 4) side(sheet, e * 8.5, d, d + 12, y, y + 4, 0xffffff, cell(1))
+            } else if (low) side(shade, e * 8.5, d, d + 12, 0, 4, 0xc8bba6)
+            else {
               side(shade, e * 8.5, d, d + 12, 0, 16, [0xd8cdb8, 0xc8bba6][(j / 12) % 2])
               for (let y = 1.4; y < 16; y += 4) side(paint, e * 8.48, d + 1.5, d + 10.5, y, y + 1.5, 0x5a6a7a)
             }
@@ -372,6 +797,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           [start + length - 0.5, true],
         ] as const) {
           // Building across the courtyard with an opening over the path: arch in, gate out.
+          tiles?.across(-8.5, 8.5, gate ? start + length : start, 16)
           for (const e of [-1, 1]) across(shade, e * 4.6, e * 8.5, d, 0, 16, 0xc8bba6)
           across(shade, -4.6, 4.6, d, 4.4, 16, 0xbfb29c)
           box(0, 4.2, d, 9.4, 0.5, 1, 0x8c7a66)
@@ -379,8 +805,11 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           if (gate) for (const e of [-1, 1]) box(e * 4.3, 1.1, d - 1.1, 0.06, 2.2, 2.2, 0x2a2c30)
           else for (const e of [-1, 1]) box(e * 4.45, 2.1, d, 0.5, 4.2, 1, 0x8c7a66)
         }
-        box(-7.2, 1.6, start + 54, 0.3, 3.2, 0.3, 0x4a3a2c)
-        box(-7.2, 3.8, start + 54, 2.4, 2.2, 2.4, 0x4f7a3a)
+        tiles?.canopy(-7.2, start + 54, 3.8, 1.2)
+        if (lite) {
+          box(-7.2, 1.6, start + 54, 0.3, 3.2, 0.3, 0x4a3a2c)
+          box(-7.2, 3.8, start + 54, 2.4, 2.2, 2.4, 0x4f7a3a)
+        } else tree(-7.2, start + 54, 7)
         continue
       }
       // ---------------------------------------------------------------- street, turn, crossing, pavement
@@ -394,13 +823,29 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             side(paint, e * carriageway, d, d + 3, 0, 0.15, 0xe6e0d2)
             flat(pavement, e * carriageway, e * 8.6, d, d + 3, 0.15, photo ? 0xe0ded8 : 0xcac6b9)
           }
+          // Side streets: the cross road (both sides) and a turn's van street (one side) open the facades.
+          const cuts = [...roads, ...(kind === 'turn' && s.van && e === s.van.side ? [s.van.z] : [])]
           for (let j = 0; j < length; j += 12) {
-            const d = start + j
+            const d = start + j,
+              h = 14 + ((j / 12 + e + 2) % 3) * 3
+            // Photo looks close each corner: the facade runs exactly to the side street's own wall, so no
+            // sliver, gap or wall end is left at the corner. Lite keeps its whole 12 m blocks.
+            if (photo) {
+              let a = d
+              for (const c of cuts.filter((c) => c + 7.2 > d && c - 7.2 < d + 12).sort((p, q) => p - q)) {
+                if (c - 7.2 - a > 0.3) facade(e * 8.5, a, c - 7.2 - a, h, j)
+                a = Math.max(a, c + 7.2)
+              }
+              if (d + 12 - a > 0.3) facade(e * 8.5, a, d + 12 - a, h, j)
+            }
             if (gap(d + 3) || gap(d + 9) || opening(e, d + 3) || opening(e, d + 9)) continue
-            facade(e * 8.5, d, 12, 14 + ((j / 12 + e + 2) % 3) * 3, j)
+            if (!photo) facade(e * 8.5, d, 12, h, j)
             if (j % 24 === 0 || max) {
-              box(e * 6.1, 2.4, d, 0.12, 4.8, 0.12, 0x354455)
-              box(e * 5.75, 4.8, d, 0.95, 0.15, 0.4, 0xffedb5)
+              if (!lite) lamp(e * 6.1, 0, d, -e)
+              else {
+                box(e * 6.1, 2.4, d, 0.12, 4.8, 0.12, 0x354455)
+                box(e * 5.75, 4.8, d, 0.95, 0.15, 0.4, 0xffedb5)
+              }
             }
           }
           // Parked cars along the kerb and round traffic signs (street and turn).
@@ -408,9 +853,11 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             for (let j = 6; j < length - 6; j += 18) {
               const d = start + j
               if (gap(d, 3) || (s.van && Math.abs(d - s.van.z) < 9)) continue
-              if (((s.index * 7 + j / 6 + (e + 1)) % 5) < 3) parked(e * 4.75, d, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf, 0x2f2f33, 0x5a6a3a][(s.index + Math.floor(j / 18) + e + 2) % 5])
-              else if (!lite || j % 36 === 6) {
-                box(e * 6.0, 1.2, d, 0.08, 2.4, 0.08, 0x5a5e66)
+              // Parked cars are drawn by the crowd (kerbCars): fleet cars on medium and max, the lite body on lite.
+              if (kerbParked(s.index, j, e)) continue
+              if (!lite || j % 36 === 6) {
+                if (lite) box(e * 6.0, 1.2, d, 0.08, 2.4, 0.08, 0x5a5e66)
+                else rod(e * 6.0, 1.2, d, 0.07, 2.4, 0x5a5e66)
                 box(e * 6.0, 2.5, d, 0.62, 0.62, 0.06, 0xd8262a)
                 box(e * 6.0, 2.5, d - 0.04, 0.46, 0.46, 0.04, 0xf4f4f4)
               }
@@ -420,7 +867,17 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         for (let j = 0; j < length; j += 12) {
           // The runner is on the pavement: shop fronts close on the right, the road and far facades on the left.
           facade(5.6, start + j, 12, 14 + ((j / 12 + 3) % 3) * 3, j, true)
-          if (!lite || j % 24 === 0) box(5.0, 3.3, start + j + 6, 1.2, 0.12, 8, [0xc0503c, 0x2f6f5f, 0x3c5a9a][(j / 12) % 3])
+          if (lite) {
+            if (j % 24 === 0) box(5.0, 3.3, start + j + 6, 1.2, 0.12, 8, [0xc0503c, 0x2f6f5f, 0x3c5a9a][(j / 12) % 3])
+          } else {
+            // Shop awning fixed to the wall above the shop window: a canvas sloping down towards the street, a
+            // valance hanging from its front edge.
+            const tint = [0xb24a3a, 0x2f6a5a, 0x3a5488][(j / 12) % 3],
+              a = 0.4,
+              reach = 1.4
+            box(5.6 - (reach / 2) * Math.cos(a), 3.85 - (reach / 2) * Math.sin(a), start + j + 6, reach, 0.05, 8, tint, a)
+            box(5.6 - reach * Math.cos(a), 3.85 - reach * Math.sin(a) - 0.12, start + j + 6, 0.03, 0.26, 8, tint)
+          }
           facade(-17, start + j, 12, 12 + ((j / 12) % 2) * 4, j + 12)
         }
       if (kind === 'crossing')
@@ -454,7 +911,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       }
       if (walk) {
         // Landmark of the pavement: a blue pedestrian sign at the kerb at the entry.
-        box(pavementKerb + 0.4, level + 1.3, start + 1, 0.1, 2.6, 0.1, 0x5a5e66)
+        if (lite) box(pavementKerb + 0.4, level + 1.3, start + 1, 0.1, 2.6, 0.1, 0x5a5e66)
+        else rod(pavementKerb + 0.4, level + 1.3, start + 1, 0.08, 2.6, 0x5a5e66)
         box(pavementKerb + 0.4, level + 2.6, start + 1, 0.06, 0.66, 0.66, 0x1f5fbf)
         box(pavementKerb + 0.36, level + 2.6, start + 1, 0.04, 0.34, 0.2, 0xf4f4f4)
       }
@@ -462,15 +920,77 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     for (const [mat, m] of surfaces) group.add(new T.Mesh(m.build(), mat))
     props.instanceMatrix.needsUpdate = true
     if (props.instanceColor) props.instanceColor.needsUpdate = true
+    for (const m of [rods, crowns])
+      if (m) {
+        m.instanceMatrix.needsUpdate = true
+        m.instanceColor!.needsUpdate = true
+      }
   }
   return {
     rebuild,
     illuminate,
+    prepare,
     dispose() {
-      for (const mat of [road, wall, paint, pavement, shade, ...specials.values()]) {
+      for (const mat of [road, wall, paint, glow, pavement, shade, ...specials.values(), ...(litShops ? [litShops] : [])]) {
         mat.dispose()
         mat.map?.dispose()
       }
+      for (const m of [rods, crowns])
+        if (m) {
+          m.geometry.dispose()
+          ;(m.material as T.Material).dispose()
+          m.dispose()
+        }
     },
   }
+}
+
+/** Unit round piece (diameter 1, height 1, centred): six sides and a top cap, no bottom (18 triangles). */
+function rodGeometry() {
+  const g = new T.CylinderGeometry(0.5, 0.5, 1, 6, 1)
+  const [side, top] = g.groups
+  g.setIndex(Array.from(g.getIndex()!.array).slice(side.start, top.start + top.count))
+  g.clearGroups()
+  return g
+}
+/**
+ * Unit tree crown (about 1 m across): a dodecahedron (36 triangles) pushed in and out by a fixed
+ * pattern so the silhouette reads as clumps of leaves, flattened underneath, with vertex colours darker below and
+ * on the inner clumps. Deterministic, no random numbers.
+ */
+function crownGeometry() {
+  return shapeCrown(new T.DodecahedronGeometry(0.5, 0))
+}
+function shapeCrown(source: T.BufferGeometry) {
+  const p = source.getAttribute('position')
+  // Merge the unindexed corners so neighbouring faces move together (no cracks).
+  const key = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1e4)).join()
+  const ids = new Map<string, number>(),
+    index: number[] = [],
+    corners: number[][] = []
+  for (let i = 0; i < p.count; i++) {
+    const k = key(i)
+    if (!ids.has(k)) {
+      ids.set(k, corners.length)
+      corners.push([p.getX(i), p.getY(i), p.getZ(i)])
+    }
+    index.push(ids.get(k)!)
+  }
+  const position: number[] = [],
+    colour: number[] = []
+  for (const [x, y, z] of corners) {
+    const n = Math.sin(x * 11.3 + y * 7.1) * Math.cos(z * 9.7 - y * 5.3)
+    const s = 1 + 0.22 * n
+    const yy = y < 0 ? y * 0.55 : y
+    position.push(x * s, yy * s, z * s)
+    const light = 0.62 + 0.38 * (y + 0.5) + 0.12 * n
+    colour.push(light * 0.95, light, light * 0.9)
+  }
+  source.dispose()
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3))
+  g.setAttribute('color', new T.Float32BufferAttribute(colour, 3))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  return g
 }

@@ -53,9 +53,11 @@ export function advance(a: Actor, role: Role, actions: Action[], items: Item[] |
   if (road) {
     const i = Math.max(0, Math.floor(a.z / c.route.length))
     const type = items.typeAt(i)
-    if (type.id === 'underpass') {
+    // Stairs slow both roles briefly: in the underpass only up to rules 5, in every type with stairs from rules 6
+    // (the stairs look the same in all of them).
+    if (items.rules >= 6 ? type.stairs : type.id === 'underpass') {
       const local = a.z % c.route.length
-      if (local < 8 || local > c.route.length - 8) speed *= 0.55 // stairs slow both roles briefly
+      if (local < 8 || local > c.route.length - 8) speed *= 0.55
     }
   }
   a.z += speed / c.hz

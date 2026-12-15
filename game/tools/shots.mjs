@@ -13,7 +13,34 @@
 // 30 minute ending: the runner, driven by the debug autopilot with a large wallet for bribes, runs at a debug time
 // scale of 300 (then 20, then 1 for the last 5 s), stops, turns to look back (camera held behind him), and the
 // result screen.
+// With "light" as the third argument it captures every route type with the street lighting tiles (phone size,
+// runner after the heroes and traffic load): files <outDir>/<tier>-<type>[-view].jpg, calls and triangles printed.
+// With "crowd" as the third argument it captures the near street crowd on a phone (chaser run, every tier given):
+// files <outDir>/<tier>-<name>.jpg for each [name, distance, tick, angle] of the default plan below or of a JSON
+// list given as the fourth argument; it waits for the warmed crowd batch and the heroes before the first capture.
+// With "rules6" as the third argument only the gameplay v6 set is captured on a phone, into <outDir> (files
+// <tier>-*.jpg): a rules 6 crossing with a car from each side in the lanes at once, and a grandmother or woman
+// warning and then standing in the chaser's lane ahead of him (and the same person seen by the runner).
 // With "load" as the third argument it captures the triangle load ladder (?lookdev&load=, see the block below).
+// With "scenery" as the third argument it captures the scenery props on a phone (files <outDir>/<tier>-*.jpg): a
+// crossing with its corners from the pavement and from the zebra, the park entrance and the pavement's shop fronts,
+// and prints the calls and triangles of each view.
+// With "underground" as the third argument it captures the underground variants (arcade, underpass-turn, concourse)
+// on a phone through the capture-only route override (debug.preview): the approach from the street, the stairs down,
+// the middle (or the bend) and the way out per type; files <outDir>/<tier>-<type>-<view>.jpg, calls and triangles printed.
+// With "city6" as the third argument it captures the city-6 content on a phone (files <outDir>/<tier>-*.jpg) from the
+// run's own route, no override: each type with stairs entered from the street (approach, stairs down, middle, stairs
+// up), the first van ambush with the rules 6 timing (runner at his nominal distance for each tick), and on max two
+// crossing frames over the eight-car cap where a far cross car in the portrait view angle is not drawn.
+// With "ux" as the third argument it captures the touch UX set (docs/visual/ux, first tier given): menu settings,
+// first-run hints of both roles in English and Ukrainian, the HUD, the result and one tap on Retry, on a tall
+// 412 x 892 phone with emulated safe-area insets and on 390 x 780 (see the block below).
+// With "loading" as the third argument it captures the loading screens before the menu and before a run on a phone
+// (files <outDir>/<tier>-menu.jpg, <tier>-run.jpg, max-menu-uk.jpg; each held at a step by delaying a file) and prints each loading screen's step times and
+// whether the first 120 run frames add a shader program or a texture (see the block below).
+// With "perf" as the third argument it captures the ?perf overlay on a touch phone (files <outDir>/<tier>-perf-menu.jpg,
+// <tier>-perf-run.jpg 8 s into a runner run, <tier>-perf-result.jpg with the summary panel) and prints the
+// summary text. Frame numbers in it are headless software rendering (SwiftShader), not a phone.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -25,11 +52,31 @@ const here = dirname(fileURLToPath(import.meta.url))
 const out = resolve(process.argv[2] ?? join(here, '../../docs/v3'))
 const tiers = (process.argv[3] ?? 'lite,medium,max').split(',')
 // street captures the live chase after the tile fade, with both heroes visible.
-const street = process.argv[4] === 'street'
+const vehicles = process.argv[4] === 'vehicles'
+// light captures each route type's sun and shade on medium and max (see routeFeel).
+const light = process.argv[4] === 'light'
+const crowdShots = process.argv[4] === 'crowd'
+/** Near crowd captures on the seed-56 chaser run: [file name, distance, tick, orbit angle, only this tier]. The
+ * boundary pairs put the waiting officer at 378 m just outside and just inside the near range (14 m, Max 25 m). */
+const crowdPlan = [
+  ['officer', 370, 1500, 0.12],
+  ['officer-close', 374.5, 1500, 0.35],
+  ['boundary-far', 363.8, 1500, 0, 'medium'],
+  ['boundary-near', 364.2, 1500, 0, 'medium'],
+  ['boundary-far', 352.8, 1500, 0, 'max'],
+  ['boundary-near', 353.2, 1500, 0, 'max'],
+  ['grandmother', 407.4, 2188, 0.48],
+  ['pavement', 1104, 100, 5.74],
+  ['jogger', 1104, 382, 5.74],
+]
+const street = vehicles || light || crowdShots || process.argv[4] === 'street'
 const feel = process.argv[4] === 'feel'
 const polish = process.argv[4] === 'polish'
 const lookdev = process.argv[4] === 'lookdev'
 const rules5 = process.argv[4] === 'rules5'
+const sceneryShots = process.argv[4] === 'scenery'
+const rules6 = process.argv[4] === 'rules6'
+const city6Shots = process.argv[4] === 'city6'
 const { chromium } = createRequire(import.meta.url)('playwright')
 mkdirSync(out, { recursive: true })
 
@@ -86,6 +133,248 @@ if (lookdev) {
       return { median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)] }
     })
     console.log(tier, 'SwiftShader at 2x, not a phone: frame ms', JSON.stringify(ms))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'ux') {
+  // UX quick wins on touch phones (docs/visual/ux): a Pixel-6-Pro-like tall viewport (412 x 892, safe-area insets
+  // emulated: 36 px top for the status bar and camera hole, 24 px bottom for the gesture bar) and the 390 x 780 phone
+  // without insets. Per page: the menu with the settings, the first-run hints of the role (a real touch flick
+  // dismisses the control hint), the HUD after the hints, the result screen and one tap on Retry (the loading screen).
+  // Prints tap targets under 44 CSS px and fixed UI inside the insets.
+  const tall = { name: 'tall', width: 412, height: 892, insets: { top: 36, bottom: 24 } }
+  const plan = [
+    [tall, 'en-GB', 'runner', true],
+    [tall, 'en-GB', 'chaser'],
+    [tall, 'uk-UA', 'runner'],
+    [tall, 'uk-UA', 'chaser', true],
+    [viewports[0], 'en-GB', 'runner', true],
+    [viewports[0], 'uk-UA', 'chaser'],
+  ]
+  const audit = (page, what, insets = {}) =>
+    page.evaluate(
+      ([what, insets]) => {
+        const bad = []
+        for (const el of document.querySelectorAll('main button, main label, main select')) {
+          const r = el.getBoundingClientRect()
+          if (!r.width) continue
+          if (r.height < 44 || r.width < 44) bad.push(`${el.id || el.tagName.toLowerCase()} ${Math.round(r.width)}x${Math.round(r.height)}`)
+          if (r.top < (insets.top ?? 0) || r.bottom > innerHeight - (insets.bottom ?? 0)) bad.push(`${el.id || el.tagName} in inset`)
+        }
+        for (const el of document.querySelectorAll('aside, header, #sound, small, #hint')) {
+          const r = el.getBoundingClientRect()
+          if (r.width && (r.top < (insets.top ?? 0) || r.bottom > innerHeight - (insets.bottom ?? 0))) bad.push(`${el.id || el.tagName} in inset`)
+        }
+        return `${what}: ${bad.length ? bad.join(', ') : 'all targets >= 44 px, none in the insets'}`
+      },
+      [what, insets],
+    )
+  for (const [vp, locale, role, full] of plan) {
+    const tier = tiers[0]
+    const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 2, locale, hasTouch: true, isMobile: true })
+    page.on('pageerror', (e) => console.error(e.message))
+    const cdp = await page.context().newCDPSession(page)
+    if (vp.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: vp.insets })
+    const name = (n) => join(out, `${vp.name}-${locale.slice(0, 2)}-${n}.jpg`)
+    const shot = (n) => page.screenshot({ path: name(n), quality: 82 })
+    const frames = () => page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame) })
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForSelector('#' + role, { timeout: 120000 })
+    await page.waitForTimeout(500)
+    if (role === 'runner') await shot('menu')
+    console.log(await audit(page, `${vp.name} ${locale} menu`, vp.insets))
+    await page.tap('#' + role)
+    await page.waitForSelector('#hint', { timeout: 120000 })
+    await page.evaluate(() => (window.tagChain.paused = true))
+    await frames()
+    await shot(role + '-hint-1')
+    // A short flick (16 px in 80 ms, under the 22 px swipe threshold) through CDP touch events: it must count.
+    const before = await page.textContent('#hint')
+    const x = vp.width / 2, y = vp.height * 0.6
+    // Explicit timestamps 40 ms apart: software rendering would otherwise space the events by its slow frames.
+    const t0 = Date.now() / 1000
+    const touch = (type, px, i) =>
+      cdp.send('Input.dispatchTouchEvent', { type, timestamp: t0 + i * 0.04, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y }] })
+    await touch('touchStart', x, 0)
+    await touch('touchMove', x + 8, 1)
+    await touch('touchMove', x + 16, 2)
+    await touch('touchEnd', 0, 3)
+    await frames()
+    const after = await page.textContent('#hint')
+    console.log(`${vp.name} ${locale} ${role} flick 16 px: hint ${before === after ? 'NOT dismissed' : 'dismissed'} ("${before}" -> "${after}")`)
+    await shot(role + '-hint-2')
+    if (!full) {
+      await page.close()
+      continue
+    }
+    await page.evaluate(() => (window.tagChain.paused = false))
+    await page.waitForSelector('#hint', { state: 'detached', timeout: 60000 })
+    await page.waitForTimeout(600)
+    await page.evaluate(() => (window.tagChain.paused = true))
+    await frames()
+    await shot(role + '-hud')
+    console.log(await audit(page, `${vp.name} ${locale} hud`, vp.insets))
+    await page.evaluate(() => Object.assign(window.tagChain, { paused: false, timeScale: 40 }))
+    await page.waitForSelector('article h2', { timeout: 180000 })
+    await page.waitForTimeout(500)
+    await shot(role + '-result')
+    console.log(await audit(page, `${vp.name} ${locale} result`, vp.insets))
+    const r = await page.evaluate(() => {
+      const b = document.querySelector('#retry').getBoundingClientRect()
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), height: innerHeight }
+    })
+    console.log(`${vp.name} ${locale} retry button ${r.top}-${r.bottom} of ${r.height} px (lower half: ${r.top > r.height / 2})`)
+    await page.tap('#retry')
+    await page.waitForSelector('article.loading', { timeout: 10000 })
+    await shot(role + '-retry-loading')
+    await page.waitForSelector('aside', { timeout: 120000 })
+    console.log(`${vp.name} ${locale} one tap on Retry started a ${role} run; hints shown again: ${(await page.$('#hint')) !== null}`)
+    await page.close()
+  }
+  // Landscape phone and tablet: the menu must still fit (no capture of a run).
+  for (const vp of [{ name: 'landscape', width: 892, height: 412 }, { name: 'tablet', width: 820, height: 1180 }]) {
+    const page = await browser.newPage({ viewport: vp, deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tiers[0] + '&debug')
+    await page.waitForSelector('#runner', { timeout: 120000 })
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: join(out, vp.name + '-en-menu.jpg'), quality: 82 })
+    console.log(await audit(page, vp.name + ' menu'))
+    console.log(vp.name, 'menu fits:', await page.evaluate(() => document.querySelector('footer').getBoundingClientRect().top >= 0))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'loading') {
+  // Loading screens on a phone (docs/visual/loading): files <outDir>/<tier>-menu.jpg (before the menu, held at the
+  // heroes step by delaying one hero file) and <tier>-run.jpg (before the run, held at the music step by delaying the
+  // music files); <tier>-menu-uk.jpg in Ukrainian. A second, undelayed page load prints each loading screen's step
+  // times (debug.loaded) and checks that the first 120 run frames add no shader program and no texture.
+  const hold = async (page, pattern) => {
+    let release
+    const gate = new Promise((r) => (release = r))
+    await page.route(pattern, async (route) => {
+      await gate
+      await route.continue().catch(() => {})
+    })
+    return () => release()
+  }
+  const shot = async (page, name, step) => {
+    await page.waitForFunction((s) => document.querySelector('.loading .step')?.textContent === s, step, { timeout: 60000 })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(out, name + '.jpg'), quality: 84 })
+    console.log(name, await page.evaluate(() => document.querySelector('.loading').innerText.replace(/\s+/g, ' ')))
+  }
+  for (const tier of tiers) {
+    for (const locale of tier === 'max' ? ['en-GB', 'uk-UA'] : ['en-GB']) {
+      const uk = locale === 'uk-UA'
+      const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale })
+      page.on('pageerror', (e) => console.error(e.message))
+      // Medium is held at other steps than max (photos before the menu, route sheets before the run), so each capture
+      // shows a different step of the same screen.
+      const plan = tier === 'medium' && !uk
+        ? { menu: ['**/facades-*.*', 'Street photos'], run: ['**/shops-*.webp', 'Courtyards, park and underpasses'] }
+        : { menu: ['**/mh-chaser-*.bin', uk ? 'Бігун і переслідувач' : 'Runner and chaser'], run: ['**/*.mid', 'Music'] }
+      const before = await hold(page, plan.menu[0])
+      const sheets = plan.run[0].includes('shops') ? await hold(page, plan.run[0]) : () => {}
+      await page.goto(base + '?tier=' + tier + '&debug')
+      if (tier !== 'lite') await shot(page, tier + '-menu' + (uk ? '-uk' : ''), plan.menu[1])
+      before()
+      await page.waitForSelector('#runner', { timeout: 120000 })
+      if (!uk) {
+        const release = plan.run[0].includes('shops') ? sheets : await hold(page, plan.run[0])
+        await page.evaluate(() => document.querySelector('#runner').click())
+        await shot(page, tier + '-run', plan.run[1])
+        release()
+        await page.waitForSelector('aside', { timeout: 120000 })
+      }
+      await page.close()
+    }
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForSelector('#runner', { timeout: 120000 })
+    const menu = await page.evaluate(() => window.tagChain.loaded)
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside', { timeout: 120000 })
+    const run = await page.evaluate(() => window.tagChain.loaded)
+    const first = await page.evaluate(async () => {
+      const d = window.tagChain
+      let programs = 0,
+        textures = 0
+      for (let i = 0; i < 120; i++) {
+        await new Promise(requestAnimationFrame)
+        programs = Math.max(programs, d.stats.programs)
+        textures = Math.max(textures, d.stats.textures)
+      }
+      return { warm: d.warm, programs, textures }
+    })
+    console.log(tier, 'SwiftShader, not a phone: loading ms', JSON.stringify({ menu, run }))
+    console.log(tier, 'first 120 run frames', JSON.stringify(first), first.programs === first.warm.programs && first.textures === first.warm.textures ? 'nothing new' : 'NEW PROGRAMS OR TEXTURES')
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'perf') {
+  for (const tier of tiers) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?perf=1&tier=' + tier + '&debug')
+    await page.waitForSelector('#runner', { timeout: 120000 })
+    await page.waitForTimeout(4000)
+    await page.screenshot({ path: join(out, tier + '-perf-menu.jpg'), quality: 84 })
+    // The runner never steers: 8 s into the run (before the catch), then at 6x time until caught.
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside', { timeout: 120000 })
+    await page.waitForTimeout(8000)
+    await page.screenshot({ path: join(out, tier + '-perf-run.jpg'), quality: 84 })
+    console.log(tier, 'live overlay:', await page.evaluate(() => document.querySelector('#perf').textContent))
+    await page.evaluate(() => (window.tagChain.timeScale = 6))
+    await page.waitForSelector('#perf-sum', { timeout: 300000 })
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: join(out, tier + '-perf-result.jpg'), quality: 84 })
+    console.log(tier, 'summary (SwiftShader, not a phone):\n' + (await page.evaluate(() => document.querySelector('#perf-sum pre').textContent)))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'underground') {
+  for (const tier of tiers) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside')
+    await page.waitForFunction(() => window.tagChain.endurance !== null && window.tagChain.stats.tick > 0 && window.tagChain.route)
+    if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+    await page.evaluate(() => (window.tagChain.paused = true))
+    const at = Object.fromEntries(await page.evaluate(() => window.tagChain.preview()))
+    const views = {
+      arcade: [['approach', -9], ['entry', 3], ['middle', 46], ['exit', 92]],
+      'underpass-turn': [['approach', -9], ['entry', 3], ['bend', 40], ['bend-late', 66], ['exit', 92]],
+      concourse: [['approach', -9], ['entry', 3], ['middle', 40], ['exit', 84]],
+    }
+    for (const [kind, list] of Object.entries(views))
+      for (const [name, l] of list) {
+        const stats = await page.evaluate(async (d) => {
+          Object.assign(window.tagChain, { distance: d, angle: 0, tick: 20 })
+          for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame)
+          const { section, calls, triangles } = window.tagChain.stats
+          return { section, calls, triangles }
+        }, at[kind] * 108 + l)
+        console.log(tier, kind, name, JSON.stringify(stats))
+        await page.screenshot({ path: join(out, tier + '-' + kind + '-' + name + '.jpg'), quality: 84 })
+      }
     await page.close()
   }
   await browser.close()
@@ -159,14 +448,17 @@ for (const tier of polish ? tiers : []) {
   await page.close()
 }
 for (const tier of rules5 ? tiers : []) await ending(tier)
-for (const tier of polish || rules5 ? [] : tiers)
+for (const tier of rules6 ? tiers : []) await sixth(tier)
+for (const tier of city6Shots ? tiers : []) await content6(tier)
+for (const tier of polish || rules5 || rules6 || city6Shots ? [] : tiers)
   for (const role of ['runner', 'chaser']) {
     if (role === 'chaser' && tier !== 'medium') continue
     if (street) {
       if (role === 'runner') await routeFeel(tier, 'chaser')
       continue
     }
-    if (feel) {
+    if (feel || sceneryShots) {
+      if (sceneryShots && role === 'chaser') continue
       await routeFeel(tier, role)
       continue
     }
@@ -257,22 +549,115 @@ async function routeFeel(tier, role) {
     console.log(name)
   }
   // Section types, the first van of each kind and the first crossing car without a van, from the run's route.
-  const plan = await page.evaluate(() => {
+  const plan = await page.evaluate((withVehicles) => {
     const r = window.tagChain.route
     const types = []
     const vans = {}
     let crossing
+    const parked = []
+    const cross = {}
     for (let i = 0; i < 400; i++) {
       r.focus(i * 108)
       const s = r.at(i)
       types.push(s.type.id)
       if (s.van && !vans[s.type.id]) vans[s.type.id] = { ...s.van, officers: s.van.officers.map((o) => ({ z: o.z, enter: o.enter })) }
+      if (withVehicles && parked.length < 8 && s.type.id === 'courtyard') {
+        const cars = s.items.filter(a=>a.obstacle.id==='car')
+        for (const car of cars) parked.push(car.z)
+      }
       const car = s.items.find((a) => a.vehicle)
-      if (!crossing && s.type.id === 'crossing' && car) crossing = { z: car.z, traffic: car.traffic }
+      if (!crossing && s.type.id === 'crossing' && car) crossing = { z: car.z, traffic: car.traffic, dir: car.dir }
+      // One crossing car per direction on a crossing without a van, for the two-frame heading pairs.
+      if (withVehicles && s.type.id === 'crossing' && !s.van)
+        for (const a of s.items) if (a.vehicle && a.traffic !== undefined) cross[a.dir ?? 1] ??= { z: a.z, traffic: a.traffic, dir: a.dir ?? 1 }
     }
     r.focus(0)
-    return { types, vans, crossing }
-  })
+    return { types, vans, crossing, parked, cross }
+  }, vehicles)
+  if (crowdShots) {
+    await page.waitForFunction(() => window.tagChain.stats.traffic && window.tagChain.stats.heroes, null, { timeout: 180000 })
+    const list = process.argv[5] ? JSON.parse(process.argv[5]) : crowdPlan
+    for (const [name, distance, tick, angle, only] of list) {
+      if (only && only !== tier) continue
+      const stats = await page.evaluate(async (opts) => {
+        Object.assign(window.tagChain, opts)
+        for (let i = 0; i < 18; i++) await new Promise(requestAnimationFrame)
+        const { calls, triangles, section } = window.tagChain.stats
+        return { calls, triangles, section }
+      }, { distance, tick, angle })
+      console.log(tier, name, JSON.stringify(stats))
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 90 })
+    }
+    await page.close()
+    return
+  }
+  if (vehicles) {
+    await page.waitForFunction(() => window.tagChain.stats.traffic && window.tagChain.stats.heroes)
+    const v = plan.vans.crossing
+    const cross = plan.crossing
+    if (!v || !cross || plan.parked.length < 6) throw Error('Missing vehicle witnesses')
+    const pavement = plan.types.indexOf('pavement') * 108
+    if (!plan.cross[1] || !plan.cross[-1]) throw Error('Missing a crossing car in each direction')
+    const streets = plan.types.map((t, i) => (t === 'street' && i > 0 ? i : -1)).filter((i) => i > 0)
+    for (const [name,distance,tick,angle] of [
+      // Kerb-parked cars along two streets, from the run camera and turned towards the right kerb.
+      ['kerb', streets[0] * 108 + 20, 40, 0],
+      ['kerb-side', streets[1] * 108 + 10, 40, 0.5],
+      // Two frames six ticks apart per direction: the car moves towards its own bonnet and head lamps.
+      ...[1, -1].flatMap((dir) => [0, 6].map((dt, k) => ['cross-' + (dir > 0 ? 'right' : 'left') + '-' + 'ab'[k],
+        plan.cross[dir].z - 6, plan.cross[dir].traffic + 60 + dt, 0])),
+      ...([0,2,3,5].map(i=>['parked-'+i,plan.parked[i]-3,20,0.53])),
+      ['crossing',cross.z-4,cross.traffic+75,0.18],
+      ['van',v.z-6,v.open+40,2*Math.PI-Math.atan2(v.side*6.6,6)],
+      ['shade',pavement+22,50,0.54],
+      ['sun',cross.z-4,cross.traffic+91,-0.29*(cross.dir??1)]
+    ]) {
+      await page.evaluate(async opts=>{
+        Object.assign(window.tagChain,opts)
+        for(let i=0;i<18;i++) await new Promise(requestAnimationFrame)
+      },{distance,tick,angle})
+      console.log(tier,name,await page.evaluate(()=>window.tagChain.stats.triangles))
+      await page.screenshot({path:join(out,tier+'-'+name+'.jpg'),quality:92})
+    }
+    await page.close()
+    return
+  }
+  if (light) {
+    // Every route type in sun and shade, its section borders, and the underpass entry, middle and exit.
+    await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+    const first = {}
+    plan.types.slice(1, 200).forEach((name, i) => (first[name] ??= i + 1))
+    const at = (kind, l) => first[kind] * 108 + l
+    const views = [
+      ['street', at('street', 10)],
+      ['pavement', at('pavement', 20)],
+      ['crossing', plan.crossing ? plan.crossing.z - 6 : at('crossing', 3)],
+      ['crossing-seam', at('crossing', -6)],
+      ['turn-entry', at('turn', -6)],
+      ['turn-bend', at('turn', 48)],
+      ['turn-exit', at('turn', 100)],
+      ['courtyard', at('courtyard', 20)],
+      ['courtyard-gate', at('courtyard', 84)],
+      ['park', at('park', 26)],
+      ['park-seam', at('park', -6)],
+      ['underpass-entry', at('underpass', 3)],
+      ['underpass-middle', at('underpass', 50)],
+      ['underpass-exit', at('underpass', 92)],
+    ]
+    for (const [name, distance] of views) {
+      const stats = await page.evaluate(async (d) => {
+        const hook = window.tagChain
+        Object.assign(hook, { distance: d, angle: 0, tick: 20 })
+        for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame)
+        const { bakes, section, calls, triangles } = hook.stats
+        return { bakes, section, calls, triangles }
+      }, distance)
+      console.log(tier, name, Math.round(distance), JSON.stringify(stats))
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 86 })
+    }
+    await page.close()
+    return
+  }
   if (street) {
     await page.waitForFunction(() => window.tagChain.stats.heroes)
     const types = plan.types
@@ -293,6 +678,33 @@ async function routeFeel(tier, role) {
       console.log(tier, name, distance, stats)
       if (!stats.bakes) throw Error('No tile baked')
       await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 90 })
+    }
+    await page.close()
+    return
+  }
+  if (sceneryShots) {
+    if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes)
+    const first = {}
+    plan.types.slice(1, 120).forEach((name, i) => (first[name] ??= i + 1))
+    const pave = plan.types.findIndex((t, i) => i > 0 && t === 'crossing' && plan.types[i - 1] === 'pavement')
+    const views = [
+      ['crossing-zebra', first.crossing * 108 + 3, 0],
+      ['crossing-corner', first.crossing * 108 - 12, 0],
+      ['park-entrance', first.park * 108 - 12, 0],
+      ['park-inside', first.park * 108 + 20, 0],
+      ['pavement', first.pavement * 108 + 20, 0],
+      ['pavement-shops', first.pavement * 108 + 40, -0.5],
+    ]
+    if (pave > 0) views.push(['pavement-to-crossing', pave * 108 - 16, 0])
+    for (const [name, distance, angle] of views) {
+      const stats = await page.evaluate(async (o) => {
+        Object.assign(window.tagChain, o)
+        for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame)
+        const { calls, triangles, section } = window.tagChain.stats
+        return { calls, triangles, section }
+      }, { distance, angle, tick: 20 })
+      console.log(tier, name, distance, JSON.stringify(stats))
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 88 })
     }
     await page.close()
     return
@@ -406,4 +818,187 @@ async function ending(tier) {
   await page.waitForTimeout(400)
   await shot(page, 'ending-2-result')
   await page.close()
+}
+
+/** Gameplay v6 captures for one tier (see the usage line). */
+async function sixth(tier) {
+  for (const role of ['chaser', 'runner']) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'uk-UA' })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+    await page.evaluate((role) => document.querySelector('#' + role).click(), role)
+    await page.waitForSelector('aside')
+    await page.waitForFunction(() => window.tagChain.route && window.tagChain.stats.tick > 0)
+    await page.evaluate(() => (window.tagChain.paused = true))
+    const shot = async (name, options) => {
+      await page.evaluate(async (opts) => {
+        Object.assign(window.tagChain, { angle: 0, tick: null }, opts)
+        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+      }, options)
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 82 })
+      console.log(tier + '-' + name)
+    }
+    // From the run's route (rebuilt here from its seed and set): the first cross road without a van with a car of
+    // each carriageway in different lanes at one tick (by the simulation's pose), and the first person against the
+    // chaser past the first 20 s.
+    const { seed, set } = await page.evaluate(() => ({ seed: window.tagChain.route.seed, set: window.tagChain.route.set }))
+    const plan = await witnesses(seed, set)
+    if (!plan.cross || !plan.person) throw Error('Missing rules 6 witnesses on ' + set)
+    if (role === 'chaser') {
+      console.log('crossing', JSON.stringify(plan.cross))
+      await shot('crossing-both-sides', { distance: plan.cross.road - 16, tick: plan.cross.tick })
+      await shot('crossing-both-sides-approach', { distance: plan.cross.road - 16, tick: plan.cross.tick - 25 })
+      // Turned towards the cross road: the cars coming along it before they reach the lanes.
+      await shot('crossing-cross-road', { distance: plan.cross.road - 8, tick: plan.cross.tick - 70, angle: 1.1 })
+    }
+    const p = plan.person
+    console.log(role, 'person', JSON.stringify(p))
+    const d = role === 'chaser' ? p.z - 9 : p.z - 14
+    await shot(role + '-person-1-warning', { distance: d, tick: p.tick - 12 })
+    await shot(role + '-person-2-stepped-in', { distance: d, tick: p.tick + 30 })
+    if (role === 'chaser') await shot(role + '-person-3-in-his-lane', { distance: p.z - 4, tick: p.centre })
+    await page.close()
+  }
+}
+
+/** Rules 6 capture witnesses of a route, from the sources (the same modules the build ships). */
+async function witnesses(seed, set) {
+  const { createServer } = await import('vite')
+  const vite = await createServer({ root: join(here, '..'), optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'warn' })
+  try {
+    const { Route, length } = await vite.ssrLoadModule('/src/routes.ts')
+    const { pose } = await vite.ssrLoadModule('/src/world.ts')
+    const r = new Route(seed, set)
+    if (r.rules < 6) throw Error('not a rules 6 route: ' + set)
+    let cross, person
+    for (let i = 2; i < 200 && !(cross && person); i++) {
+      r.focus(i * length)
+      const s = r.at(i)
+      const a = s.items.find((x) => x.against === 'chaser' && x.z > 230)
+      // centre: a tick when she stands in the middle lane, the chaser's lane in the captures.
+      if (!person && a) person = { z: a.z, tick: a.moves[0].tick, centre: a.moves.find((m) => m.lane === 0).tick + 15, look: a.obstacle.id }
+      if (cross || s.van) continue
+      const pair = s.items.filter((x) => x.flow)
+      if (pair.length < 2) continue
+      const road = pair[0].road,
+        both = pair.filter((x) => x.road === road)
+      const start = Math.round((road / 11) * 60)
+      for (let t = start; t < start + 6000 && !cross; t++) {
+        const [p, q] = both.map((x) => pose(x, t))
+        if (!p.open && !q.open && p.lane !== q.lane && Math.abs(p.slide) < 0.2 && Math.abs(q.slide) < 0.2) cross = { road, tick: t, lanes: [p.lane, q.lane] }
+      }
+    }
+    return { cross, person }
+  } finally {
+    await vite.close()
+  }
+}
+
+/** City-6 content captures for one tier (see the usage line). */
+async function content6(tier) {
+  const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+  page.on('pageerror', (e) => console.error(e.message))
+  await page.goto(base + '?tier=' + tier + '&debug')
+  await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+  await page.evaluate(() => document.querySelector('#runner').click())
+  await page.waitForSelector('aside')
+  await page.waitForFunction(() => window.tagChain.endurance !== null && window.tagChain.stats.tick > 0 && window.tagChain.route)
+  if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+  await page.evaluate(() => (window.tagChain.paused = true))
+  const shot = async (name, options) => {
+    const stats = await page.evaluate(async (opts) => {
+      Object.assign(window.tagChain, { angle: 0 }, opts)
+      for (let i = 0; i < 18; i++) await new Promise(requestAnimationFrame)
+      const { section, calls, triangles } = window.tagChain.stats
+      return { section, calls, triangles }
+    }, options)
+    await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 84 })
+    console.log(tier + '-' + name, JSON.stringify(options), JSON.stringify(stats))
+  }
+  const { seed, set } = await page.evaluate(() => ({ seed: window.tagChain.route.seed, set: window.tagChain.route.set }))
+  const plan = await plan6(seed, set)
+  console.log(tier, set, 'seed', seed, JSON.stringify({ first: plan.first, van: plan.van && { kind: plan.van.kind, z: plan.van.z } }))
+  // Nominal runner distance at a tick, so the van and officers are seen as a runner at full speed sees them.
+  const nominal = (t) => 6.5 + (t * 11) / 60
+  const views = {
+    underpass: [['approach', -9], ['entry', 3], ['middle', 50], ['exit', 92]],
+    arcade: [['approach', -9], ['entry', 3], ['middle', 46], ['exit', 92]],
+    'underpass-turn': [['approach', -9], ['entry', 3], ['bend', 40], ['exit', 92]],
+    concourse: [['approach', -9], ['entry', 3], ['middle', 40], ['exit', 84]],
+  }
+  for (const [kind, [i, before]] of Object.entries(plan.first))
+    for (const [name, l] of views[kind]) await shot(kind + '-' + name + '-from-' + before, { distance: i * 108 + l, tick: 20 })
+  const v = plan.van
+  if (!v) throw Error('No van on ' + set)
+  const last = v.officers[v.officers.length - 1]
+  for (const [name, t] of [
+    ['1-stopped', v.stop + 20],
+    ['2-doors-open', v.open + 8],
+    ['3-first-out', v.open + 22],
+    ['4-running', v.open + 45],
+    ['5-running', v.open + 70],
+    ['6-last-posted', last.enter + 4],
+    ['7-at-posts', last.enter + 40],
+  ])
+    await shot('van-' + v.kind + '-' + name, { distance: nominal(t), tick: t })
+  if (tier === 'max')
+    for (const [k, f] of plan.crossings.entries())
+      await shot('crossing-cap-' + (k + 1), { distance: f.z, tick: f.tick })
+  await page.close()
+}
+
+/** City-6 capture plan of a route, from the sources: first section of each type with stairs, first van, capped crossing frames. */
+async function plan6(seed, set) {
+  const { createServer } = await import('vite')
+  const vite = await createServer({ root: join(here, '..'), optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'warn' })
+  try {
+    const { Route, length } = await vite.ssrLoadModule('/src/routes.ts')
+    const { cars } = await vite.ssrLoadModule('/src/world.ts')
+    const { flowReach, flowX } = await vite.ssrLoadModule('/src/crowd.ts')
+    const { width } = await vite.ssrLoadModule('/src/path.ts')
+    const r = new Route(seed, set)
+    const first = {}
+    let van
+    for (let i = 2; i < 300; i++) {
+      const t = r.typeAt(i)
+      if (t.stairs && !first[t.id]) first[t.id] = [i, r.typeAt(i - 1).id]
+      if (!van && r.van(i)) {
+        r.focus(i * length)
+        const s = r.at(i)
+        if (s.van.officers.length >= 3) van = { kind: s.type.id, ...s.van, officers: s.van.officers.map((o) => ({ z: o.z, enter: o.enter })) }
+      }
+    }
+    // Crossing frames (runner at nominal pace) with more than eight cross cars where a far one in the portrait view
+    // angle is left out by the cap (the crowd's order: cars within 12 m of the path, then the rest by road).
+    const crossings = []
+    const buf = new Float64Array(24)
+    for (let i = 2; i < 60 && crossings.length < 2; i++) {
+      if (r.typeAt(i).id !== 'crossing') continue
+      for (let z = i * length - 60; z < (i + 1) * length - 20 && crossings.length < 2; z += 1) {
+        r.focus(z)
+        const tick = Math.round(((z - 6.5) * 60) / 11)
+        const list = []
+        for (const pass of [0, 1])
+          for (const s of r.slots)
+            for (const item of s.items) {
+              if (!item.flow || item.z - z < -7 || item.z - z > 80) continue
+              const w = width(r, item.z)
+              const n = cars(item, tick, buf, flowReach(w))
+              for (let k = 0; k < n; k++) {
+                const cx = flowX(item, buf[2 * k], w)
+                if (Math.abs(cx) < 40 && (Math.abs(cx) <= 12) === (pass === 0)) list.push({ cx, dz: item.z - z })
+              }
+            }
+        const lost = list.slice(8).filter((a) => Math.abs(a.cx) <= 0.32 * (a.dz + 5.7) && a.dz < 60)
+        if (lost.length) {
+          crossings.push({ z, tick, lost: lost.length })
+          z += 30
+        }
+      }
+    }
+    return { first, van, crossings }
+  } finally {
+    await vite.close()
+  }
 }
