@@ -34,7 +34,7 @@ export interface Outfit {
   hood?: Surf
   scarf?: Surf
   ponytail?: boolean
-  /** Blue-yellow sleeve patch (chaser and van officers only). */
+  /** Blue-yellow sleeve patch (chaser only). */
   patch?: Surf
   belt?: Surf
   bag?: { body: Surf; w: number; h: number; d: number }
@@ -58,7 +58,7 @@ function ball(c: V3, r: V3, rows: number, cols: number) {
  * waist, elbows and knees; head, hands, shoes and accessories ride on their bones. Local -Z is forward. The
  * bones are the pivots of `skins/poses.ts`, so every pose stays a pure function of the simulation state.
  */
-export function human(o: Outfit, photo: boolean, detail: 0 | 1, maps: { atlas?: T.Texture; cloth?: T.Texture; faces?: T.Texture } = {}) {
+export function human(o: Outfit, photo: boolean, detail: 0 | 1, maps: { atlas?: T.Texture; cloth?: T.Texture; faces?: T.Texture; separateHead?: boolean } = {}) {
   const s = new Shape(photo)
   const n = detail ? 12 : 8,
     an = detail ? 8 : 5,
@@ -241,7 +241,7 @@ export function human(o: Outfit, photo: boolean, detail: 0 | 1, maps: { atlas?: 
   )
   face.castShadow = photo
   headBone.add(face)
-  if (!photo)
+  if (!photo && !maps.separateHead)
     for (const side of [-1, 1]) {
       const eye = new T.Mesh(new T.SphereGeometry(0.012, 5, 4), new T.MeshBasicMaterial({ color: 0x241c1c }))
       eye.position.set(side * 0.044, 0.165, -0.123)
@@ -264,7 +264,7 @@ export function human(o: Outfit, photo: boolean, detail: 0 | 1, maps: { atlas?: 
       if (a.hit) body.rotation.z += 0.08 * Math.sin(a.hit)
     },
   }
-  return { ...model, rig, triangles: s.triangles + (face.geometry.index?.count ?? face.geometry.getAttribute('position').count) / 3 }
+  return { ...model, rig, mesh, face, triangles: s.triangles + (face.geometry.index?.count ?? face.geometry.getAttribute('position').count) / 3 }
 }
 /** Walking pace for the crowd: short stride, low arm swing, the bag arm held still when `carry` is set. */
 export function stroll(r: Rig, phase: number, carry = false, stoop = 0) {

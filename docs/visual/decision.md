@@ -112,3 +112,30 @@ vertices after sampling the original panel coordinates so seals follow the new r
 Use a separate van mark table and keep existing collision cues. Collision uses lane and
 tick, so the old body rectangles bound the new silhouettes. Extra models are deferred
 because the Medium package already exceeds 90 percent of its allowance.
+
+## Crowd in play · b655f9e
+Use four procedural bodies and outfits from human() for the two coat shapes,
+plain officers and hooded runners. The photo preview actually uses loadHuman()
+on both upper tiers. Repeating individual skinned meshes would multiply calls
+and require additional downloads. Keep that preview unchanged. Share the
+procedural rig, walk and gaze instead, with per-instance bone transforms,
+one batch per outfit plus shared heads, and actor light tiles after warmup.
+
+Planning estimates for a visible street including the existing scene peaks
+(vehicles-report.md), conservatively counting replacements as additions.
+- Lite keeps the original three batches, 84 triangles per distant figure
+  before cues, 70 per near head, 14,398 triangles and 12 calls at peak.
+- Medium within 14 m, seven at about 2,200 each, 52,758 and 29 calls.
+- Max within 25 m, twelve at about 4,000 each, 132,488 and 31 calls.
+- Additional instances in a batch cost zero calls. Keep the existing figures
+  beyond those ranges or at capacity. No optional detail given Lite geometry
+  and Medium download size. No new likenesses, marks or external assets.
+
+Keep the warning, bag and reach readable and leave the simulation authoritative.
+A move changes the logical lane immediately. The visible centre follows
+pose().slide for nine ticks, so the destination lane cannot contain the whole
+transition. Check widths about the moving centre and settled lane separately.
+
+Measured revision — twelve Max slots reached 102,524 on pavement. The shared
+100,000 scene limit is tighter than Max's section limit. Use five Max slots,
+at most 12,960 added triangles above 84,488 before subtracting replaced bodies.
