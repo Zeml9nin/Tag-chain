@@ -85,6 +85,8 @@ export class Quality {
   locked = false
   reason: 'weak' | 'steady' | 'fast' | 'drops' | 'warning' = 'steady'
   selected: Tier
+  /** Told of every change of the selected tier with its cause (the `?perf` overlay's governor log). */
+  watch?: (from: Tier, to: Tier, cause: string) => void
   /** Initialise afresh even when the previous build stored a good tier. */
   constructor(
     public setting: Setting,
@@ -102,9 +104,11 @@ export class Quality {
   }
   /** A deliberate manual selection can override a previous guard. */
   choose(setting: Setting) {
+    const from = this.selected
     this.setting = setting
     this.frames = []
     this.selected = setting === 'auto' ? (this.locked ? 'lite' : this.base()) : setting
+    if (from !== this.selected) this.watch?.(from, this.selected, 'menu')
     this.reason =
       setting === 'max' && this.base() === 'lite'
         ? 'warning'
@@ -114,10 +118,12 @@ export class Quality {
             ? 'weak'
             : 'steady'
   }
-  /** Latch the lower profile until the next session. */
-  pressure() {
+  /** Latch the lower profile until the next session. `cause` names what asked for it (frames, or an event's type). */
+  pressure(cause = 'warning') {
     if (this.setting === 'auto' || this.selected === 'max') {
+      const from = this.selected
       this.selected = this.selected === 'max' ? 'medium' : 'lite'
+      if (from !== this.selected) this.watch?.(from, this.selected, cause)
       this.locked = true
       this.reason = 'drops'
       this.frames = []
@@ -138,7 +144,7 @@ export class Quality {
       if (this.frames[i] > 20) bad++
     }
     if (span >= 2950 && bad >= count * 0.1) {
-      this.pressure()
+      this.pressure('frames')
       return
     }
     if (
@@ -150,6 +156,7 @@ export class Quality {
       (this.hints.memory ?? 0) >= 6 &&
       this.frames.slice(-120).filter((t) => t < 14).length >= 114
     ) {
+      if (this.selected !== 'max') this.watch?.(this.selected, 'max', 'fast')
       this.selected = 'max'
       this.reason = 'fast'
     }
