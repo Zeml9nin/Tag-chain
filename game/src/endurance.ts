@@ -1,5 +1,6 @@
 import {debug} from './debug'
-import {Route,length,current} from './routes'
+import {Route,length,current,segments} from './routes'
+import {undergroundKinds} from './visual/underground'
 import {initial,step} from './simulation'
 import {steer} from './bot'
 import type {render} from './render'
@@ -28,4 +29,39 @@ export function endurance(view:ReturnType<typeof render>){
       }
       return { samples, tick: run.tick, slots: test.slots.length }
     }
+  if (debug.on) {
+    debug.preview = preview
+    // Calls and triangles of each underground variant at its entry, middle and exit (tools/budget.mjs).
+    debug.underground = () => {
+      const run = initial(),
+        samples = []
+      for (const [, i] of preview()) {
+        for (const l of [3, 30, 54, 80, 101]) {
+          debug.distance = i * length + l
+          view.frame(run, 'runner', 0, 0)
+          view.frame(run, 'runner', 0, 0)
+          const { geometries, textures, calls, triangles, section: name } = debug.stats
+          samples.push({ geometries, textures, calls, triangles, section: name })
+        }
+      }
+      debug.distance = null
+      return samples
+    }
+  }
+}
+/**
+ * Capture-only override of the current run's route (debug.route): from section `from` - 1 on, each given type
+ * follows a street section; earlier and later sections keep the set's own types. No released set is changed. Returns the
+ * section index of each type. Used by tools/shots.mjs ("underground") and tools/budget.mjs.
+ */
+function preview(types: string[] = undergroundKinds, from = 4) {
+  const route = debug.route
+  if (!route) return []
+  const own = Route.prototype.typeAt
+  route.typeAt = function (this: Route, i: number) {
+    const k = i - from
+    if (k < -1 || k >= 2 * types.length) return own.call(this, i)
+    return segments.get(k >= 0 && k % 2 === 0 ? types[k / 2] : 'street')
+  }
+  return types.map((type, k) => [type, from + 2 * k] as [string, number])
 }

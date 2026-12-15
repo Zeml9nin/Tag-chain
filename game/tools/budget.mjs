@@ -204,9 +204,10 @@ if (!process.argv.includes('--static-only')) {
         d.angle = null
         const long = d.endurance()
         if (long.tick !== 108000 || long.slots !== 3) throw Error('endurance')
-        return [...frames, ...long.samples]
+        // The underground variants are in no released set yet: sample them through the capture-only override.
+        return [...frames, ...long.samples, ...d.underground()]
       })
-      for (const name of ['street', 'pavement', 'turn', 'crossing', 'courtyard', 'park', 'underpass']) {
+      for (const name of ['street', 'pavement', 'turn', 'crossing', 'courtyard', 'park', 'underpass', 'arcade', 'underpass-turn', 'concourse']) {
         const subset = samples.filter((s) => s.section === name)
         if (!subset.length) failures.push(tier + ' missing ' + name)
         for (const [key, limit] of [

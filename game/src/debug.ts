@@ -6,6 +6,10 @@
 export const debug = {
   on: typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug'),
   endurance: null as null | (() => void),
+  /** Capture-only: underground variants on the current run's route from a given section (see endurance.ts). */
+  preview: null as null | ((types?: string[], from?: number) => [string, number][]),
+  /** Calls and triangles sampled in each underground variant (see endurance.ts). */
+  underground: null as null | (() => unknown[]),
   distance: null as number | null,
   pose: null as import('./look').Pose | null,
   angle: null as number | null,

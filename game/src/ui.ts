@@ -191,7 +191,9 @@ export function sign(route: Route, z: number, tick = 0) {
   if (!node) return
   const i = Math.floor(z / length)
   const next = route.at(i + 1)
-  const name = next.turn ? (next.turn < 0 ? 'left' : 'right') : next.type.id
+  // A bent underground variant names its type and side (underpass-turn: "underpass-left").
+  const side = next.turn < 0 ? 'left' : 'right'
+  const name = !next.turn ? next.type.id : next.type.id === 'turn' ? side : next.type.id.replace(/-turn$/, '') + '-' + side
   const labels: Record<string, string> = strings[lang].signs
   // A van that has stopped ahead (doors still shut or just opening) outranks the place sign.
   const van = [route.at(i), next].find((s) => s.van && s.van.z > z && tick >= s.van.stop && tick < s.van.open + 60)

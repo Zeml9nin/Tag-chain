@@ -19,6 +19,9 @@
 // With "scenery" as the third argument it captures the scenery props on a phone (files <outDir>/<tier>-*.jpg): a
 // crossing with its corners from the pavement and from the zebra, the park entrance and the pavement's shop fronts,
 // and prints the calls and triangles of each view.
+// With "underground" as the third argument it captures the underground variants (arcade, underpass-turn, concourse)
+// on a phone through the capture-only route override (debug.preview): the approach from the street, the stairs down,
+// the middle (or the bend) and the way out per type; files <outDir>/<tier>-<type>-<view>.jpg, calls and triangles printed.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -95,6 +98,40 @@ if (lookdev) {
       return { median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)] }
     })
     console.log(tier, 'SwiftShader at 2x, not a phone: frame ms', JSON.stringify(ms))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'underground') {
+  for (const tier of tiers) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside')
+    await page.waitForFunction(() => window.tagChain.endurance !== null && window.tagChain.stats.tick > 0 && window.tagChain.route)
+    if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+    await page.evaluate(() => (window.tagChain.paused = true))
+    const at = Object.fromEntries(await page.evaluate(() => window.tagChain.preview()))
+    const views = {
+      arcade: [['approach', -9], ['entry', 3], ['middle', 46], ['exit', 92]],
+      'underpass-turn': [['approach', -9], ['entry', 3], ['bend', 40], ['bend-late', 66], ['exit', 92]],
+      concourse: [['approach', -9], ['entry', 3], ['middle', 40], ['exit', 84]],
+    }
+    for (const [kind, list] of Object.entries(views))
+      for (const [name, l] of list) {
+        const stats = await page.evaluate(async (d) => {
+          Object.assign(window.tagChain, { distance: d, angle: 0, tick: 20 })
+          for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame)
+          const { section, calls, triangles } = window.tagChain.stats
+          return { section, calls, triangles }
+        }, at[kind] * 108 + l)
+        console.log(tier, kind, name, JSON.stringify(stats))
+        await page.screenshot({ path: join(out, tier + '-' + kind + '-' + name + '.jpg'), quality: 84 })
+      }
     await page.close()
   }
   await browser.close()

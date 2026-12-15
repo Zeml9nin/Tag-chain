@@ -85,6 +85,48 @@ places.register({
   mix: 0.85,
   eye: 2.2, walk: [2.95, 2.95],
 })
+/** Underground shopping passage: brighter and cooler than the underpass, a little wider, shoppers by the shops. */
+places.register({
+  id: 'arcade',
+  level: 0,
+  floor: -3,
+  walls: [4.8, 4.8],
+  ceiling: 3.1,
+  sky: 0,
+  light: 0.62,
+  fog: [0.3, 0.62],
+  tint: 0x2c3340,
+  mix: 0.8,
+  eye: 2.3, walk: [3.2, 3.2],
+})
+/** An underpass that bends: the underpass cross-section along a turn's arc. */
+places.register({
+  id: 'underpass-turn',
+  level: 0,
+  floor: -3,
+  walls: [3.4, 3.4],
+  ceiling: 2.9,
+  sky: 0,
+  light: 0.4,
+  fog: [0.22, 0.5],
+  tint: 0x24262c,
+  mix: 0.85,
+  eye: 2.2, walk: [2.95, 2.95],
+})
+/** A wide underground hall: high ceiling, rows of columns beside the lanes, a long view to daylight at the end. */
+places.register({
+  id: 'concourse',
+  level: 0,
+  floor: -4.4,
+  walls: [7.4, 7.4],
+  ceiling: 4.2,
+  sky: 0,
+  light: 0.55,
+  fog: [0.45, 0.95],
+  tint: 0x2a2c33,
+  mix: 0.75,
+  eye: 2.6, walk: [5.6, 5.6],
+})
 /** Underpass stairs length at each end (the simulation slows both roles over the same 8 m). */
 export const stairs = 8
 /** Steps per flight of underpass stairs. */
@@ -121,10 +163,12 @@ export function ground(route: Route, d: number) {
   if (l < kerb) y += (before.level - here.level) * (1 - l / kerb)
   return y
 }
+/** Whether a place lies below street level under a ceiling (underpass and its variants). */
+export const underground = (p: Place) => p.ceiling > 0 && p.floor < p.level
 /** Values of a place at local distance l: an underpass is open air on its stairs and a tunnel in between. */
 function inner(route: Route, i: number, l: number) {
   const p = places.get(route.typeAt(i).id)
-  if (p.id !== 'underpass') return p
+  if (!underground(p)) return p
   const street = places.get('street')
   return lerp(street, p, smooth((Math.min(l, length - l) - 3) / 8))
 }
