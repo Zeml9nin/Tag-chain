@@ -394,10 +394,12 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
    */
   const kerbCap = tier === 'max' ? kerbLimit.max : kerbLimit.medium
   /**
-   * Cross-traffic cars per frame: on max the old peak of two cross cars plus the kerb cap, shared with the kerb
-   * cars (cross traffic first), so a crossing costs no more triangles than before rules 6.
+   * Cars per frame on max beyond the cross cars within `crossNear` (always drawn: every car that can collide), shared
+   * with the kerb cars (cross traffic first). Six, not eight: eight fleet cars (53,408 triangles) on top of a crossing
+   * took the max scene over 100,000 triangles (104,484 to 112,028 when entering a crossing, check:budget and
+   * nominal-tick frames), and far cross cars show only through the cross street's gap between corner buildings.
    */
-  const crossCap = tier === 'max' ? kerbLimit.max + 2 : Infinity
+  const crossCap = tier === 'max' ? kerbLimit.max : Infinity
   let crossDrawn = 0
   type Parked = Kerb & { at: { x: number; z: number; yaw: number }; y: number }
   const kerb: { index: number; bucket: number; cars: Parked[] }[] = [0, 1, 2].map(() => ({ index: -99, bucket: -1, cars: [] }))
@@ -443,7 +445,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
     const items=route.slots.flatMap(s=>s.items)
     const time = tick / c.hz
     // Cross traffic: every car of a cross road in view, those within `crossNear` of the path first (they include
-    // every car that can collide, drawn exactly where it collides); on max at most `crossCap` cars.
+    // every car that can collide, drawn exactly where it collides); on max the far ones only up to `crossCap` cars.
     crossDrawn = 0
     for (let pass = 0; pass < 2; pass++)
       for (let j = 0; j < items.length; j++) {
@@ -456,7 +458,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const n = item.flow ? cars(item, tick + sub, flowCars, flowReach(w)) : crossCars(item, tick + sub, w, flowCars)
         for (let k = 0; k < n; k++) {
           const cx = item.flow ? flowX(item, flowCars[2 * k], w) : flowCars[2 * k]
-          if (Math.abs(cx) >= 40 || (Math.abs(cx) <= crossNear) !== (pass === 0) || crossDrawn >= crossCap) continue
+          if (Math.abs(cx) >= 40 || (Math.abs(cx) <= crossNear) !== (pass === 0) || (pass === 1 && crossDrawn >= crossCap)) continue
           const at = path(cx, item.z)
           if (Math.hypot(eye.x - at.x, eye.z - at.z) <= nearEye) continue
           crossDrawn++

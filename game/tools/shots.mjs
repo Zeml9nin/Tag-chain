@@ -28,6 +28,10 @@
 // With "underground" as the third argument it captures the underground variants (arcade, underpass-turn, concourse)
 // on a phone through the capture-only route override (debug.preview): the approach from the street, the stairs down,
 // the middle (or the bend) and the way out per type; files <outDir>/<tier>-<type>-<view>.jpg, calls and triangles printed.
+// With "city6" as the third argument it captures the city-6 content on a phone (files <outDir>/<tier>-*.jpg) from the
+// run's own route, no override: each type with stairs entered from the street (approach, stairs down, middle, stairs
+// up), the first van ambush with the rules 6 timing (runner at his nominal distance for each tick), and on max two
+// crossing frames over the eight-car cap where a far cross car in the portrait view angle is not drawn.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -63,6 +67,7 @@ const lookdev = process.argv[4] === 'lookdev'
 const rules5 = process.argv[4] === 'rules5'
 const sceneryShots = process.argv[4] === 'scenery'
 const rules6 = process.argv[4] === 'rules6'
+const city6Shots = process.argv[4] === 'city6'
 const { chromium } = createRequire(import.meta.url)('playwright')
 mkdirSync(out, { recursive: true })
 
@@ -227,7 +232,8 @@ for (const tier of polish ? tiers : []) {
 }
 for (const tier of rules5 ? tiers : []) await ending(tier)
 for (const tier of rules6 ? tiers : []) await sixth(tier)
-for (const tier of polish || rules5 || rules6 ? [] : tiers)
+for (const tier of city6Shots ? tiers : []) await content6(tier)
+for (const tier of polish || rules5 || rules6 || city6Shots ? [] : tiers)
   for (const role of ['runner', 'chaser']) {
     if (role === 'chaser' && tier !== 'medium') continue
     if (street) {
@@ -667,6 +673,114 @@ async function witnesses(seed, set) {
       }
     }
     return { cross, person }
+  } finally {
+    await vite.close()
+  }
+}
+
+/** City-6 content captures for one tier (see the usage line). */
+async function content6(tier) {
+  const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+  page.on('pageerror', (e) => console.error(e.message))
+  await page.goto(base + '?tier=' + tier + '&debug')
+  await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+  await page.evaluate(() => document.querySelector('#runner').click())
+  await page.waitForSelector('aside')
+  await page.waitForFunction(() => window.tagChain.endurance !== null && window.tagChain.stats.tick > 0 && window.tagChain.route)
+  if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+  await page.evaluate(() => (window.tagChain.paused = true))
+  const shot = async (name, options) => {
+    const stats = await page.evaluate(async (opts) => {
+      Object.assign(window.tagChain, { angle: 0 }, opts)
+      for (let i = 0; i < 18; i++) await new Promise(requestAnimationFrame)
+      const { section, calls, triangles } = window.tagChain.stats
+      return { section, calls, triangles }
+    }, options)
+    await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 84 })
+    console.log(tier + '-' + name, JSON.stringify(options), JSON.stringify(stats))
+  }
+  const { seed, set } = await page.evaluate(() => ({ seed: window.tagChain.route.seed, set: window.tagChain.route.set }))
+  const plan = await plan6(seed, set)
+  console.log(tier, set, 'seed', seed, JSON.stringify({ first: plan.first, van: plan.van && { kind: plan.van.kind, z: plan.van.z } }))
+  // Nominal runner distance at a tick, so the van and officers are seen as a runner at full speed sees them.
+  const nominal = (t) => 6.5 + (t * 11) / 60
+  const views = {
+    underpass: [['approach', -9], ['entry', 3], ['middle', 50], ['exit', 92]],
+    arcade: [['approach', -9], ['entry', 3], ['middle', 46], ['exit', 92]],
+    'underpass-turn': [['approach', -9], ['entry', 3], ['bend', 40], ['exit', 92]],
+    concourse: [['approach', -9], ['entry', 3], ['middle', 40], ['exit', 84]],
+  }
+  for (const [kind, [i, before]] of Object.entries(plan.first))
+    for (const [name, l] of views[kind]) await shot(kind + '-' + name + '-from-' + before, { distance: i * 108 + l, tick: 20 })
+  const v = plan.van
+  if (!v) throw Error('No van on ' + set)
+  const last = v.officers[v.officers.length - 1]
+  for (const [name, t] of [
+    ['1-stopped', v.stop + 20],
+    ['2-doors-open', v.open + 8],
+    ['3-first-out', v.open + 22],
+    ['4-running', v.open + 45],
+    ['5-running', v.open + 70],
+    ['6-last-posted', last.enter + 4],
+    ['7-at-posts', last.enter + 40],
+  ])
+    await shot('van-' + v.kind + '-' + name, { distance: nominal(t), tick: t })
+  if (tier === 'max')
+    for (const [k, f] of plan.crossings.entries())
+      await shot('crossing-cap-' + (k + 1), { distance: f.z, tick: f.tick })
+  await page.close()
+}
+
+/** City-6 capture plan of a route, from the sources: first section of each type with stairs, first van, capped crossing frames. */
+async function plan6(seed, set) {
+  const { createServer } = await import('vite')
+  const vite = await createServer({ root: join(here, '..'), optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'warn' })
+  try {
+    const { Route, length } = await vite.ssrLoadModule('/src/routes.ts')
+    const { cars } = await vite.ssrLoadModule('/src/world.ts')
+    const { flowReach, flowX } = await vite.ssrLoadModule('/src/crowd.ts')
+    const { width } = await vite.ssrLoadModule('/src/path.ts')
+    const r = new Route(seed, set)
+    const first = {}
+    let van
+    for (let i = 2; i < 300; i++) {
+      const t = r.typeAt(i)
+      if (t.stairs && !first[t.id]) first[t.id] = [i, r.typeAt(i - 1).id]
+      if (!van && r.van(i)) {
+        r.focus(i * length)
+        const s = r.at(i)
+        if (s.van.officers.length >= 3) van = { kind: s.type.id, ...s.van, officers: s.van.officers.map((o) => ({ z: o.z, enter: o.enter })) }
+      }
+    }
+    // Crossing frames (runner at nominal pace) with more than eight cross cars where a far one in the portrait view
+    // angle is left out by the cap (the crowd's order: cars within 12 m of the path, then the rest by road).
+    const crossings = []
+    const buf = new Float64Array(24)
+    for (let i = 2; i < 60 && crossings.length < 2; i++) {
+      if (r.typeAt(i).id !== 'crossing') continue
+      for (let z = i * length - 60; z < (i + 1) * length - 20 && crossings.length < 2; z += 1) {
+        r.focus(z)
+        const tick = Math.round(((z - 6.5) * 60) / 11)
+        const list = []
+        for (const pass of [0, 1])
+          for (const s of r.slots)
+            for (const item of s.items) {
+              if (!item.flow || item.z - z < -7 || item.z - z > 80) continue
+              const w = width(r, item.z)
+              const n = cars(item, tick, buf, flowReach(w))
+              for (let k = 0; k < n; k++) {
+                const cx = flowX(item, buf[2 * k], w)
+                if (Math.abs(cx) < 40 && (Math.abs(cx) <= 12) === (pass === 0)) list.push({ cx, dz: item.z - z })
+              }
+            }
+        const lost = list.slice(8).filter((a) => Math.abs(a.cx) <= 0.32 * (a.dz + 5.7) && a.dz < 60)
+        if (lost.length) {
+          crossings.push({ z, tick, lost: lost.length })
+          z += 30
+        }
+      }
+    }
+    return { first, van, crossings }
   } finally {
     await vite.close()
   }

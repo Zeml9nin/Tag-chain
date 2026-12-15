@@ -13,6 +13,16 @@ export interface SegmentType {
   cash: number
   cars: boolean
   bend: boolean
+  /**
+   * Below street level with a flight of stairs down at the start and up at the end (the underpass and its
+   * variants). Rules 6: the stairs slow both roles in every such type, and two such types never meet.
+   */
+  stairs?: boolean
+  /**
+   * Cross roads with moving traffic cross the path (the crossing). Rules 6: never next to a type with stairs: the
+   * stairwell and a full cross road in one view exceed the max scene and lite crossing triangle budgets.
+   */
+  traffic?: boolean
 }
 /** Frozen v3 definitions. New sets can share unchanged definitions. */
 export const segments = new Registry<SegmentType>()
@@ -27,19 +37,19 @@ segments.register({
   cars: false,
   bend: false,
 })
-segments.register({ id: 'crossing', width: 2.35, surface: 0x344452, crowd: 2, cash: 0.77, cars: true, bend: false })
+segments.register({ id: 'crossing', width: 2.35, surface: 0x344452, crowd: 2, cash: 0.77, cars: true, bend: false, traffic: true })
 segments.register({ id: 'turn', group: 1, width: 2.15, surface: 0x535b63, crowd: 2, cash: 1, cars: false, bend: true })
 segments.register({ id: 'courtyard', group: 0, width: 2.2, surface: 0x8a7a6a, crowd: 2, cash: 1.2, cars: true, bend: false })
 segments.register({ id: 'park', group: 1, width: 3.2, surface: 0x4a6a3a, crowd: 1, cash: 1.4, cars: false, bend: false })
-segments.register({ id: 'underpass', group: 0, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: false })
+segments.register({ id: 'underpass', group: 0, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: false, stairs: true })
 /**
  * Underground variants (no released set uses them; city-1..city-5 are unchanged). arcade: an underground shopping
  * passage; underpass-turn: an underpass that bends like a turn; concourse: a wide hall with rows of columns.
  */
-segments.register({ id: 'arcade', group: 1, width: 1.9, surface: 0x3a3a40, crowd: 2, cash: 1.4, cars: false, bend: false })
-segments.register({ id: 'underpass-turn', group: 1, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: true })
-segments.register({ id: 'concourse', group: 0, width: 2.2, surface: 0x34343a, crowd: 2, cash: 1.3, cars: false, bend: false })
-/** Suggested weights of the underground variants for a new set (same weight as the underpass in city-3..5). */
+segments.register({ id: 'arcade', group: 1, width: 1.9, surface: 0x3a3a40, crowd: 2, cash: 1.4, cars: false, bend: false, stairs: true })
+segments.register({ id: 'underpass-turn', group: 1, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: true, stairs: true })
+segments.register({ id: 'concourse', group: 0, width: 2.2, surface: 0x34343a, crowd: 2, cash: 1.3, cars: false, bend: false, stairs: true })
+/** Weights of the underground variants in city-6 (same weight as the underpass in city-3..6). */
 export const undergroundWeights: Readonly<Record<string, number>> = { arcade: 2, 'underpass-turn': 2, concourse: 2 }
 /** A released set of segment weights and generation law. */
 export interface RouteSet {
@@ -48,7 +58,8 @@ export interface RouteSet {
   /**
    * Generation law. 1-2: adjacent sections alternate between two type groups. 3: every ordered pair of
    * types can meet; courtyard officers wait behind parked cars, park has fewer officer rows and more
-   * grandmothers per row.
+   * grandmothers per row. 6: two bends never meet, and a type with stairs meets neither another type with stairs
+   * nor the crossing (see `mixed`).
    */
   rules?: number
   /** Rules 4: chance that an eligible turn or crossing section holds a van ambush (see `Route.van`). */
@@ -78,9 +89,12 @@ sets.register({ id: 'city-5', weights: c.route.weights3, rules: 5, ambush: 0.3, 
 /**
  * city-6: the city-5 law plus rules 6. Each crossing's cross road has two carriageways, one per direction, each
  * with its own seeded irregular traffic (see `flow` in world.ts); grandmothers and women step into the chaser's
- * way in any gap between two officer rows (chance per gap, frozen with the set).
+ * way in any gap between two officer rows (chance per gap, frozen with the set). The underground variants join
+ * the seven city-3 types; the crossing weighs 4 (was 2) so that it stays as common as in city-5 although it never
+ * meets a type with stairs. Stairs slow both roles in every type with stairs, and the van ambush keeps a later,
+ * closer timing (`ambush6`).
  */
-sets.register({ id: 'city-6', weights: c.route.weights3, rules: 6, ambush: 0.3, granny: 0.6 })
+sets.register({ id: 'city-6', weights: { ...c.route.weights3, crossing: 4, ...undergroundWeights }, rules: 6, ambush: 0.3, granny: 0.6 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-6'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
@@ -122,6 +136,23 @@ export const ambush = {
   /** Van position in the section: crossing (first cross road) and turn (side street before the bend). */
   at: { crossing: c.route.length / 8, turn: 12 } as Record<string, number>,
 }
+/**
+ * Rules 6 van timing: the van rolls in later and the doors open closer (about 35 m ahead of a runner at full
+ * speed instead of 50 m), the officers run faster to posts nearer the van, so the player sees them jump out and
+ * take their posts; the last one is still posted at least 1.5 s before the runner reaches him.
+ */
+export const ambush6 = {
+  ...ambush,
+  roll: -5.2 * c.hz,
+  stop: -4.2 * c.hz,
+  open: -3.2 * c.hz,
+  stagger: 0.25 * c.hz,
+  run: 10,
+  first: 6,
+  spacing: 6,
+}
+/** Van timing and placement for a generation law (frozen sets keep `ambush`). */
+export const ambushFor = (rules: number) => (rules >= 6 ? ambush6 : ambush)
 /** A van ambush in one section: where the van stops, on which side, when the doors open. */
 export interface Van {
   z: number
@@ -248,7 +279,7 @@ function populate(seed: number, index: number, section: Section, rules: number, 
     }
   else if (rules >= 5 && random(500) < chance)
     grandmother(random, start + ((Math.floor(random(501) * (rows - 1)) + 1) * length) / rows, items, 500, ['scarf', 'beret'])
-  if (van) stage(seed, index, items, van)
+  if (van) stage(seed, index, items, van, ambushFor(rules))
   items.sort((a, b) => a.z - b.z)
 }
 /**
@@ -283,7 +314,7 @@ function grandmother(random: (k: number) => number, z: number, items: Item[], sa
  * and, from the moment they reach their post, follow the usual officer rules: sidesteps with a lean warning,
  * periodic patrol later, and exactly one of them can be stopped by a grandmother or a woman.
  */
-function stage(seed: number, index: number, items: Item[], van: Van) {
+function stage(seed: number, index: number, items: Item[], van: Van, ambush: typeof ambush6) {
   const random = (k: number) => sample(seed, index, 300 + k)
   const cash = items.filter((a) => a.obstacle.kind === 'cash')
   const end = van.z + ambush.first + ambush.spacing * ambush.posts
@@ -366,16 +397,32 @@ export class Route {
   /**
    * Rules 3: even sections draw freely; odd sections draw from the types other than both even neighbours.
    * Random access without history, never the same type twice in a row, and every ordered pair can occur.
+   * Rules 6: an odd section next to a bend draws no bend (the path frame shows one bend at a time); one next to a
+   * type with stairs draws no type with stairs (no stairs up and straight down again between two halls) and no
+   * crossing; one next to a crossing draws no type with stairs (triangle budgets, see `SegmentType.traffic`).
    */
   private mixed(i: number) {
     const last = Math.floor((c.lead + c.speed.runner * 60 * c.maxMinutes) / length)
-    const draw = (j: number, avoid: string[]) => {
-      const candidates = this.weights.filter(([id]) => !avoid.includes(id) && (j !== last || !segments.get(id).bend))
+    const draw = (j: number, a?: SegmentType, b?: SegmentType) => {
+      const bend = this.rules >= 6 && (a?.bend || b?.bend),
+        stairs = this.rules >= 6 && (a?.stairs || b?.stairs),
+        traffic = this.rules >= 6 && (a?.traffic || b?.traffic)
+      const candidates = this.weights.filter(([id]) => {
+        const t = segments.get(id)
+        return (
+          id !== a?.id &&
+          id !== b?.id &&
+          (j !== last || !t.bend) &&
+          !(bend && t.bend) &&
+          !(stairs && (t.stairs || t.traffic)) &&
+          !(traffic && t.stairs)
+        )
+      })
       let n = sample(this.seed, j) * candidates.reduce((a, [, w]) => a + w, 0)
       return segments.get(candidates.find(([, w]) => (n -= w) < 0)![0])
     }
-    const even = (j: number) => (j <= 0 ? segments.get('street') : draw(j, []))
-    return i % 2 === 0 ? even(i) : draw(i, [even(i - 1).id, even(i + 1).id])
+    const even = (j: number) => (j <= 0 ? segments.get('street') : draw(j))
+    return i % 2 === 0 ? even(i) : draw(i, even(i - 1), even(i + 1))
   }
   /** Section that may draw a van: a turn or crossing past the first sections, with a seeded roll. */
   private candidate(i: number) {
@@ -388,15 +435,16 @@ export class Route {
    */
   van(i: number): Van | undefined {
     if (this.rules < 4 || !this.candidate(i)) return
-    for (let j = i - ambush.gap; j < i; j++) if (this.candidate(j)) return
-    const z = i * length + ambush.at[this.typeAt(i).id],
+    for (let j = i - ambushFor(this.rules).gap; j < i; j++) if (this.candidate(j)) return
+    const timing = ambushFor(this.rules)
+    const z = i * length + timing.at[this.typeAt(i).id],
       at = arrive(z)
     return {
       z,
       side: sample(this.seed, i, 8) < 0.5 ? -1 : 1,
-      roll: at + ambush.roll,
-      stop: at + ambush.stop,
-      open: at + ambush.open,
+      roll: at + timing.roll,
+      stop: at + timing.stop,
+      open: at + timing.open,
       officers: [],
     }
   }

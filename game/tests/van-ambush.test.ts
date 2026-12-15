@@ -8,11 +8,11 @@ import { config as c } from '../src/config'
 afterEach(() => {
   crowdProbe.on = null
 })
-/** The first vans of the current set's routes (city-5), with their officers. */
-function vans(count: number) {
+/** The first vans of a set's routes (city-5 timing, or city-6 with the rules 6 timing), with their officers. */
+function vans(count: number, set = 'city-5') {
   const out: { route: Route; van: Van }[] = []
   for (let seed = 1; seed < 60 && out.length < count; seed++) {
-    const route = new Route(seed, 'city-5')
+    const route = new Route(seed, set)
     for (let i = 3; i < 40; i++) {
       route.focus(i * length)
       const v = route.at(i).van
@@ -40,9 +40,9 @@ function nearBatch(capacity: number) {
 }
 const fleet = { begin() {}, car() {}, van() {}, end() {}, room: () => 16 }
 
-it('every van officer is drawn in each frame from the door to his post, by one figure, on every tier', () => {
-  const list = vans(4)
-  expect(list.length).toBe(4)
+it('every van officer is drawn in each frame from the door to his post, by one figure, on every tier (city-5 and city-6 timing)', () => {
+  const list = [...vans(4), ...vans(4, 'city-6')]
+  expect(list.length).toBe(8)
   for (const tier of ['lite', 'medium', 'max']) {
     const photo = tier !== 'lite'
     for (const { route, van } of list) {
