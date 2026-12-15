@@ -7,59 +7,61 @@ import type { streetTiles } from './tiles'
 type Profile = {
   id: string
   class: string
+  /** Bumper to bumper, roof included, in metres. */
   length: number
+  /** Body width without mirrors, in metres. */
   width: number
   height: number
-  wheelbase: number
   profile: [number, number]
   paints: number[]
 }
 /**
- * Painted dimensions: length and width in the game's compressed road scale (the simulation's footprint), height
- * at street scale so a car stands as tall next to a person as the old box car did. Profile extends roof and rear
- * glass. Paints: one dark scheme at most per type, the rest light or saturated so they read on a small screen.
+ * Real street proportions next to 1.75 m people: the model (4.47 m long, 1.79 m body, 1.39 m tall) is scaled
+ * almost uniformly, the length never under 0.84 of the height scale. The simulation's footprint is shorter
+ * (2.52 by 1.42 m, a point along the path); the drawn car is centred on it. Profile extends roof and rear glass.
+ * Paints: one dark scheme at most per type, the rest light or saturated so they read on a small screen.
  */
 export const cars = new Registry<Profile>()
 cars.register({
   id: 'hatch',
   class: 'compact',
-  length: 2.22,
-  width: 1.32,
-  height: 1.44,
-  wheelbase: 1.35,
+  length: 3.95,
+  width: 1.72,
+  height: 1.42,
   profile: [0.54, 0.26],
   paints: [0xb6c932, 0xeeeae0, 0x2f6fb4, 0xc8452f],
 })
 cars.register({
   id: 'sedan',
   class: 'saloon',
-  length: 2.52,
-  width: 1.38,
-  height: 1.36,
-  wheelbase: 1.54,
+  length: 4.3,
+  width: 1.76,
+  height: 1.4,
   profile: [0, 0],
   paints: [0xaab5c2, 0xe7e2d9, 0x31343b, 0xa8322c],
 })
 cars.register({
   id: 'estate',
   class: 'wagon',
-  length: 2.52,
-  width: 1.4,
-  height: 1.42,
-  wheelbase: 1.54,
+  length: 4.3,
+  width: 1.76,
+  height: 1.46,
   profile: [0.81, 0.29],
   paints: [0x3d8a6a, 0xece9df, 0xd9a632, 0xb0402c],
 })
 cars.register({
   id: 'suv',
   class: 'utility',
-  length: 2.43,
-  width: 1.42,
-  height: 1.62,
-  wheelbase: 1.48,
+  length: 4.35,
+  width: 1.8,
+  height: 1.58,
   profile: [0.69, 0.25],
   paints: [0x1c232c, 0xeeeae4, 0x8c969c, 0x3467b0],
 })
+/** Cars that block a lane (cross traffic, a parked car in a lane) are always the shortest type: least overhang. */
+export const blocker = cars.get('hatch')
+/** Model body width (without mirrors) and height, in model units. */
+const model = { width: 1.79, height: 1.39 }
 const types = cars.all()
 /** Stable choice independent of frame time and visibility. */
 export function carType(seed: number, key: number) {
@@ -71,10 +73,9 @@ export function scheme(seed: number, key: number, type: Profile) {
 }
 type Photo = 'medium' | 'max'
 type Point = { x: number; z: number; yaw: number }
-/** Measure both layers once, including roof deformation and protruding mirrors.
- * Leave a millimetre for instance matrix rounding at the lane boundary. */
+/** Measure the length of both layers once, including roof deformation, then scale to the type's real size. */
 export function size(type: Profile, layers: T.BufferGeometry[]) {
-  let width = 0, length = 0
+  let length = 0
   for (const layer of layers) {
     const pos = layer.getAttribute('position'), parts = layer.getAttribute('cell')
     for (let i = 0; i < pos.count; i++) {
@@ -82,16 +83,14 @@ export function size(type: Profile, layers: T.BufferGeometry[]) {
       const roof = parts.getX(i) === 8 ? T.MathUtils.smoothstep(z, 0.45, 1.05) : 0
       const high = T.MathUtils.smoothstep(pos.getY(i), 0.94, 1.36)
       const rear = z + roof * T.MathUtils.lerp(type.profile[1], type.profile[0], high)
-      width = Math.max(width, 2 * Math.abs(pos.getX(i)))
       length = Math.max(length, 2 * Math.abs(rear))
     }
   }
-  return new T.Vector3((type.width - 0.002) / width, type.height / 1.39,
-    Math.min((type.length - 0.002) / length, type.wheelbase / 2.69))
+  return new T.Vector3(type.width / model.width, type.height / model.height, type.length / length)
 }
 /**
- * Wheels keep their round look under the uneven body scale: stretched along the car about their axle by this
- * much at most, the most the wheel arch leaves room for (tyre radius 0.32 against an arch of 0.45).
+ * Wheels stay round where a type is scaled a little more in height than in length (hatch, SUV: up to 1.19):
+ * stretched along the car about their axle by this much at most (tyre radius 0.32 against an arch of 0.45).
  */
 export const wheelStretch = 1.35
 /** Stretch of a profile's wheels along the car: towards round, never past the arch. */
@@ -231,8 +230,8 @@ export function fleet(tier: Photo, tiles: ReturnType<typeof streetTiles>, render
       auto.begin()
       truck.begin()
     },
-    car(at: Point, y: number, yaw: number, travel: number, seed: number, key: number) {
-      const type = carType(seed, key)
+    car(at: Point, y: number, yaw: number, travel: number, seed: number, key: number, blocks = false) {
+      const type = blocks ? blocker : carType(seed, key)
       auto.put(at, y, yaw, travel, type, scheme(seed, key, type))
     },
     /** Cars the batch can still take this frame (scenery fills it last, after the cars that block). */

@@ -233,6 +233,8 @@ export function vanState(v: Van, tick: number) {
 type Fleet = Pick<ReturnType<typeof import('./visual/fleet').fleet>, 'begin' | 'car' | 'van' | 'end' | 'room'>
 /** Kerb-parked fleet cars drawn at most at once, per photo tier (each costs 1,366 triangles on medium, 6,676 on max). */
 export const kerbLimit = { medium: 10, max: 6 }
+/** A car whose centre is this close to the camera is not drawn (the camera would be inside a 4.35 m car). */
+const nearEye = 2.3
 /** Kerb cars are drawn from 6 m behind the runner to this far ahead. */
 export const kerbAhead = 70
 /** One shared animated cast for both street looks, batched by material: three draw calls for everyone. */
@@ -306,7 +308,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const c = cars[k]
         if (c.d - z < -6 || c.d - z > kerbAhead) continue
         if (n >= kerbCap || (fleet && fleet.room() <= 0)) return
-        if (Math.hypot(eye.x - c.at.x, eye.z - c.at.z) <= 1.7) continue
+        if (Math.hypot(eye.x - c.at.x, eye.z - c.at.z) <= nearEye) continue
         n++
         if (fleet) fleet.car(c.at, c.y, c.yaw, 0, route.seed, c.key)
         else car(c.x, -c.d, true, c.tint, c.yaw ? -1 : 1)
@@ -330,12 +332,12 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         // Cross traffic drives along its road, sideways to the path; a parked car stands along the path.
         const cx = item.traffic !== undefined ? crossX(item, tick, w) : x
         const at = path(cx, item.z)
-        if (Math.abs(cx) < 40 && Math.hypot(eye.x - at.x, eye.z - at.z) > 1.7)
+        if (Math.abs(cx) < 40 && Math.hypot(eye.x - at.x, eye.z - at.z) > nearEye)
           if (fleet) {
             const dir = item.dir ?? 1
             const parked = item.traffic === undefined
             fleet.car(at, lift(item.z), parked ? 0 : -dir*Math.PI/2, parked ? 0 : cx*dir,
-              route.seed, Math.round(item.z*100))
+              route.seed, Math.round(item.z*100), true)
           } else car(cx, -item.z, item.traffic === undefined, item.obstacle.color, item.dir ?? 1)
         continue
       }
