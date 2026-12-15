@@ -4,6 +4,7 @@ import { loop, parse, type Note, type Song } from '../src/audio/midi'
 import { Sequencer, ahead, drum, family } from '../src/audio/synth'
 import { musicKey, musicOn, pick, readMusic, toggleMusic } from '../src/audio/control'
 import { content } from '../src/content'
+import { Player } from '../src/audio/player'
 
 const shipped = import.meta.glob<string>('../src/audio/music/*.mid', { query: '?inline', import: 'default', eager: true })
 /** Bytes of a shipped .mid file, by the file name at the end of its URL. */
@@ -274,5 +275,69 @@ it('never throws on damaged copies of the shipped loop pieces', () => {
       }).not.toThrow()
       expect(() => parse(good.slice(0, (seed % good.length) + 1))).not.toThrow()
     }
+  }
+})
+
+/** A silent stand-in for an AudioContext: every node method is a no-op that returns the node (enough for the synth). */
+function fakeContext() {
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} })
+  const node = (): Record<string, unknown> => {
+    const n: Record<string, unknown> = { gain: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }
+    n.connect = () => n
+    n.disconnect = () => {}
+    return n
+  }
+  return {
+    currentTime: 0,
+    sampleRate: 8000,
+    state: 'suspended',
+    destination: node(),
+    createGain: node,
+    createDynamicsCompressor: node,
+    createBuffer: (_c: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
+  } as unknown as AudioContext
+}
+
+it('keeps only the parsed piece last cued, fetches each file once, and plays every piece in turn again', async () => {
+  const pieces = content.music.all()
+  const fetched: string[] = []
+  const get = async (url: string) => {
+    fetched.push(url)
+    const bytes = bytesOf(url)
+    return new Response(bytes.slice().buffer)
+  }
+  const player = new Player(fakeContext(), get)
+  try {
+    // Two rounds through every piece, as cues take turns across many runs.
+    for (let round = 0; round < 2; round++)
+      for (const p of pieces) {
+        await player.play(p)
+        expect(player.synth.playing).toBe(p.id)
+        // A run after run of cues never piles up parsed songs: only the current one is kept.
+        expect(player.held).toBe(1)
+      }
+    expect(fetched.length).toBe(pieces.length)
+    await player.play(undefined)
+    expect(player.synth.playing).toBe('')
+  } finally {
+    player.synth.close()
+  }
+})
+
+it('fetches a piece again on its next cue after a failed download', async () => {
+  const p = content.music.all()[0]
+  let fail = true
+  const get = async (url: string) => (fail ? new Response(null, { status: 503 }) : new Response(bytesOf(url).slice().buffer))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const player = new Player(fakeContext(), get)
+  try {
+    await player.play(p)
+    expect(player.synth.playing).toBe('')
+    fail = false
+    await player.play(p)
+    expect(player.synth.playing).toBe(p.id)
+  } finally {
+    player.synth.close()
+    warn.mockRestore()
   }
 })
