@@ -245,6 +245,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     const rod = (x: number, y: number, d: number, w: number, h: number, tint: number) => box(x, y, d, w, h, w, tint, 0, rods)
     /** Street lamp at x on a pavement at height y: round pole, a dark head reaching towards the road, warm lens. */
     function lamp(x: number, y: number, d: number, toward: number) {
+      tiles?.streetLamp(x + toward * 0.82, d)
       rod(x, y + 2.4, d, 0.13, 4.8, 0x3d4247)
       box(x + toward * 0.6, y + 4.76, d, 1.1, 0.1, 0.26, 0x2c3035)
       box(x + toward * 0.82, y + 4.7, d, 0.56, 0.02, 0.2, 0xffedb5)
@@ -930,6 +931,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     rebuild,
     illuminate,
     prepare,
+    /** Lite: time-of-day tint of the unlit flat surfaces (a material colour, no new program). */
+    tint(c: T.Color) {
+      if (!lite) return
+      road.color.copy(c)
+      wall.color.copy(c)
+      paint.color.copy(c)
+      pavement.color.copy(c)
+    },
     dispose() {
       for (const mat of [road, wall, paint, glow, pavement, shade, ...specials.values(), ...(litShops ? [litShops] : [])]) {
         mat.dispose()

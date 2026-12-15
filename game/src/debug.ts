@@ -1,5 +1,6 @@
 /**
  * Test hooks, active only with `?debug` in the URL (used by tools/shots.mjs and tools/budget.mjs).
+ * minute and weather fix the time of day and the weather of the look.
  * auto lets the autopilot play the local role, angle fixes the orbit angle, tick fixes the drawn tick, paused stops the simulation clock, timeScale speeds it up.
  * stats holds the last frame's draw calls and triangles and recent frame times.
  */
@@ -15,6 +16,10 @@ export const debug = {
   angle: null as number | null,
   /** Overrides the drawn tick (traffic, van, officers) without running the simulation. */
   tick: null as number | null,
+  /** Time of day: fixes the day clock in minutes (null: the run's own clock, see visual/daytime.ts). */
+  minute: null as number | null,
+  /** Weather id of the day look (null: the run's own seeded weather). */
+  weather: null as string | null,
   /** Route of the current run, for tools that look up sections, cars and vans. */
   route: null as import('./routes').Route | null,
   /** Camera position of the look-dev slice (src/visual/slice.ts). */
