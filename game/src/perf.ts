@@ -4,7 +4,7 @@
 // outside the frame callback. After a run the result screen keeps a summary panel with a copy button. Nothing is sent
 // anywhere: everything stays on the screen.
 import { probe } from './probe'
-import { readSetting, tierKey, type Quality } from './tier'
+import { baseReason, readSetting, tierKey, type Quality } from './tier'
 import { GovernorLog, Histograms, Ring, budget, jitter, minuteOf, ms1, pct, summary, type Summary } from './perf-stats'
 
 /** Session minutes kept in the per-minute history, then slots for the last run, all runs and the menu. */
@@ -140,7 +140,8 @@ function heapLine() {
   const m = memory()
   if (!m) return 'heap: n/a (Chrome-only)'
   heapPeak = Math.max(heapPeak, m.usedJSHeapSize)
-  return `heap ${mb(m.usedJSHeapSize)} peak ${mb(heapPeak)} (Chrome-only)`
+  // Chrome rounds this figure into coarse buckets (a phone read a flat 9.5 MB all session): a trend at best.
+  return `heap ${mb(m.usedJSHeapSize)} peak ${mb(heapPeak)} (coarse, Chrome-only)`
 }
 function longLine(all = false) {
   if (longTasks < 0) return 'long tasks: n/a'
@@ -155,6 +156,26 @@ function minuteRows() {
   const out: string[] = []
   for (let m = 0; m < minutes; m++) if (hist.totals[m]) out.push(`m${m} ${hist.quantile(m, 0.5).toFixed(1)}/${hist.quantile(m, 0.95).toFixed(1)}`)
   return out
+}
+/** The raw hints `Quality` started from and the rule that decided the auto base tier; missing hints print `?`. */
+function signalsLine(quality: Quality) {
+  const h = quality.hints
+  const rule = baseReason(h)
+  const known = (v: unknown, text: string) => (v === undefined ? '?' : text)
+  return [
+    `signals: mem ${h.memory ?? '?'}`,
+    `cores ${h.cores ?? '?'}`,
+    `webgl2 ${known(h.webgl, h.webgl ? 'ok' : 'no')}`,
+    `gpu ${h.gpu ? 'software' : h.webgl ? 'hw' : '?'}`,
+    `saveData ${known(h.saveData, h.saveData ? 'yes' : 'no')}`,
+    `downlink ${h.downlink ?? '?'}`,
+    `net ${h.effectiveType ?? '?'} → base ${rule ? 'lite' : 'max'} (rule: ${rule || 'none'})`,
+  ].join(' · ')
+}
+/** File name of the entry script, so a screenshot names the build it measured. */
+function buildLine() {
+  const src = document.querySelector<HTMLScriptElement>('script[type=module][src]')?.getAttribute('src') ?? ''
+  return `build ${src.split('/').pop()?.split('?')[0] || '?'}`
 }
 function governorLine() {
   const lines = governor.lines()
@@ -171,6 +192,7 @@ function liveText(quality: Quality, initial: string) {
   return [
     `PERF ${probe.phase}${runs ? ' · run ' + runs : ''} · m${(now / 60000).toFixed(1)}`,
     tierLine(quality, initial),
+    signalsLine(quality),
     `last ${live.n} frames: ` + frames(live),
     renderLine(),
     heapLine() + ' · ' + longLine(),
@@ -185,7 +207,9 @@ function summaryText(quality: Quality, initial: string) {
     `TAG CHAIN PERF · after run ${runs} · session ${(performance.now() / 60000).toFixed(1)} min`,
     `device: ${device}`,
     `gpu: ${gpu || 'unknown'}`,
+    buildLine(),
     tierLine(quality, initial),
+    signalsLine(quality),
     `last run: ${frames(hist.read(LAST, slot))}`,
     `all runs: ${frames(hist.read(RUNS, slot))}`,
     `menu: ${frames(hist.read(MENU, slot))}`,
