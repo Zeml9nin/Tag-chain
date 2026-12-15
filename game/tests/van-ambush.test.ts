@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest'
 import * as T from 'three'
-import { crowd, crowdProbe, vanReach } from '../src/crowd'
+import { crowd, crowdProbe, vanClear, vanReach, vanState } from '../src/crowd'
 import { frame } from '../src/path'
 import { Route, length, type Van } from '../src/routes'
 import { config as c } from '../src/config'
@@ -78,4 +78,36 @@ it('every van officer is drawn in each frame from the door to his post, by one f
       }
     }
   }
+})
+it('no walker, jogger or officer is drawn inside the van body while it rolls in and stands (every tier)', () => {
+  const list = [...vans(4), ...vans(4, 'city-6')]
+  let checked = 0
+  for (const tier of ['lite', 'medium', 'max']) {
+    const photo = tier !== 'lite'
+    for (const { route, van } of list) {
+      const draw = crowd(new T.Scene(), route, photo, undefined, undefined, undefined, tier)
+      const near = nearBatch(64) as unknown as Parameters<typeof draw>[5]
+      for (let tick = van.roll; tick <= van.open + 240; tick += 4) {
+        const state = vanState(van, tick)!
+        for (const back of [12, 30]) {
+          const z = van.z - back
+          route.focus(z)
+          const path = frame(route, z)
+          const eye = path(0, z - 5.7),
+            runner = path(0, z)
+          const inside: string[] = []
+          crowdProbe.on = (seed, how, x, d) => {
+            checked++
+            // A person is about 0.5 m across: his centre keeps 0.25 m off the body.
+            if (how !== 'eye' && Math.abs(x - state.x) < vanClear.x + 0.25 && Math.abs(d - van.z) < vanClear.z + 0.25)
+              inside.push(`seed ${seed} at ${x.toFixed(2)}, ${(d - van.z).toFixed(2)}`)
+          }
+          draw(z, 0, tick, eye, photo ? fleet : undefined, near, { x: runner.x, z: runner.z })
+          crowdProbe.on = null
+          expect(inside, `${tier} route ${route.seed} van x ${state.x.toFixed(2)} tick ${tick - van.roll} after roll`).toEqual([])
+        }
+      }
+    }
+  }
+  expect(checked).toBeGreaterThan(1000)
 })

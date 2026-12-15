@@ -27,11 +27,18 @@ export function faceOf(id: string): readonly [number, number] {
 }
 const faces = new Map<string, [number, number]>()
 
+/**
+ * Second sheet of the atlas material (the chaser's `cloth` sheet, already on the GPU): an instance whose cell size
+ * (cell.z) is negative samples the square at cell.xy of this sheet, -cell.z across, at cell.w tiles per metre,
+ * lifted like the near crowd's pixel pattern (pedestrians.ts CAMO_GAIN). Falls back to the atlas itself.
+ */
+export type SecondSheet = { value: T.Texture | null }
 /** Atlas lookup per instance: cell corner, cell size and density, with tiling and mip selection in the shader. */
-export function atlasMaterial(map: T.Texture | undefined, box: boolean) {
+export function atlasMaterial(map: T.Texture | undefined, box: boolean, second?: SecondSheet) {
   const material = new T.MeshLambertMaterial({ map: map ?? null })
   if (!map) return material
   material.onBeforeCompile = (shader) => {
+    if (second) shader.uniforms.map2 = second
     shader.vertexShader =
       'attribute vec4 cell;\nvarying vec4 vCell;\nvarying vec2 vPlanar;\n' +
       shader.vertexShader.replace(
@@ -48,14 +55,19 @@ export function atlasMaterial(map: T.Texture | undefined, box: boolean) {
         }`,
       )
     shader.fragmentShader =
-      'varying vec4 vCell;\nvarying vec2 vPlanar;\n' +
+      'varying vec4 vCell;\nvarying vec2 vPlanar;\n' + (second ? 'uniform sampler2D map2;\n' : '') +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
         `float inset = 1.5 / 512.0;
         float span = vCell.z - 2.0 * inset;
         vec2 q = vCell.w > 0.0 ? vPlanar * vCell.w : vMapUv;
         vec2 f = vCell.w > 0.0 ? fract(q) : clamp(q, 0.0, 1.0);
-        vec4 sampledDiffuseColor = textureGrad(map, vCell.xy + inset + f * span, dFdx(q) * span, dFdy(q) * span);
+        vec4 sampledDiffuseColor;
+        ${second ? `if (vCell.z < 0.0) {
+          float side = -vCell.z;
+          sampledDiffuseColor = 2.0 * textureGrad(map2, vCell.xy + fract(q) * side, dFdx(q) * side, dFdy(q) * side);
+        } else` : ''}
+        sampledDiffuseColor = textureGrad(map, vCell.xy + inset + f * span, dFdx(q) * span, dFdy(q) * span);
         diffuseColor *= sampledDiffuseColor;`,
       )
   }

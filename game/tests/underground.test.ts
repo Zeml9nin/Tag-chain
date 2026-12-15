@@ -5,7 +5,7 @@ import { ceilingAt, ground, placeAt, places, stairs, underground } from '../src/
 import { frame } from '../src/path'
 import { scenery } from '../src/scenery'
 import { strings } from '../src/strings'
-import { streetTiles, tileLights } from '../src/visual/tiles'
+import { daylight, streetTiles, tileLights } from '../src/visual/tiles'
 import { undergroundFixtures, undergroundKinds } from '../src/visual/underground'
 
 const kinds = ['arcade', 'underpass-turn', 'concourse']
@@ -217,4 +217,32 @@ it('bakes a tunnel tile for each variant, the bend one along its arc, with lamp 
     expect(tiles.weights.getComponent(i)).toBeGreaterThan(0)
   }
   tiles.dispose()
+})
+it('no daylight inside an underground hall: past the foot of the stairs every lamp pool and lit patch stays under the daylight value', () => {
+  const r = course(kinds)
+  const city = scenery(new T.Scene(), r, 'medium')
+  const lights: { d0: number; d1: number; v: number }[] = []
+  const none = () => {}
+  city.illuminate({
+    attach: none, section: none, roof: none, across: none, canopy: none, advance: none,
+    pool: (_x: number, d: number, rr: number, v = 0.6) => lights.push({ d0: d - rr * 1.2, d1: d + rr * 1.2, v }),
+    patch: (_x0: number, d0: number, _x1: number, d1: number, v0: number, v1 = v0) => {
+      lights.push({ d0, d1: d0, v: v0 })
+      lights.push({ d0: d1, d1, v: v1 })
+    },
+  } as unknown as Parameters<typeof city.illuminate>[0])
+  let inside = 0
+  for (const [k, kind] of kinds.entries()) {
+    const start = (4 + 2 * k) * length
+    lights.length = 0
+    r.focus(start + 50)
+    city.rebuild(start + 50)
+    for (const l of lights) {
+      // The hall from 3 m past the foot of the stairs down to 3 m before the foot of the stairs up.
+      if (l.d1 < start + stairs + 3 || l.d0 > start + length - stairs - 3) continue
+      inside++
+      expect(l.v, `${kind} light at ${(l.d0 - start).toFixed(1)} m`).toBeLessThan(daylight)
+    }
+  }
+  expect(inside).toBeGreaterThan(20)
 })

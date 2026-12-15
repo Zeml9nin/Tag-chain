@@ -4,6 +4,7 @@ import type { Rig } from '../skins/poses'
 import { gaze, runStride } from './gait'
 import { chaserOutfit, grandmotherOutfit, human, runnerOutfit, womanOutfit, type Outfit } from './human'
 import type { Rect, Surf } from './shape'
+import { camoRect, trouserRect } from './cloth'
 import type { streetTiles } from './tiles'
 
 type Kind = 'walker' | 'officer' | 'grandmother' | 'woman' | 'runner'
@@ -22,10 +23,6 @@ const cell = (name: Cell): Rect => {
 const fabric = (color: number, name: Cell, tile: [number, number], slot = 0, rough = 0.9): Surf =>
   ({ color, rough, slot, tex: { map: 1, rect: cell(name), tile, tint: color } })
 const slot = (s: Surf, n: number): Surf => ({ ...s, slot: n })
-/** Plain pixel-pattern area of the `cloth` sheet (the chaser's sleeve and trouser cloth). */
-const camoRect: Rect = [0.1, 0.08, 0.3, 0.3]
-/** A wider piece of the back panel for sleeves and trousers, so the pattern does not band when it repeats. */
-const trouserRect: Rect = [0.05, 0.05, 0.45, 0.4]
 /** A background jogger is never the hero runner: grey hoodie with the hood up, dark joggers, no cap. */
 export const joggerOutfit: Outfit = {
   ...runnerOutfit,
@@ -370,5 +367,7 @@ export function pedestrians(scene: T.Scene, max: boolean, tiles: Pick<ReturnType
       mesh.dispose()
     }
   }
-  return { group, capacity, begin, put, end, dispose, bodies, patches, textures: bodies.map(b => b.texture), triangles: bodies.map(b => b.triangles) }
+  return { group, capacity, begin, put, end, dispose, bodies, patches, textures: bodies.map(b => b.texture), triangles: bodies.map(b => b.triangles),
+    /** The uniform's pixel-pattern sheet, when the near officers wear it (the far figures borrow it: crowd.ts). */
+    cloth: cloth ? maps.cloth : undefined }
 }

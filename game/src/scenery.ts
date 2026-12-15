@@ -32,7 +32,7 @@ export const kerbLane = 4.6
 export function kerbParked(index: number, j: number, e: number) {
   return (index * 7 + j / 6 + (e + 1)) % 5 < 3
 }
-/** Box colour of a lite parked car. */
+/** Paint of a lite parked car. */
 function kerbTint(index: number, j: number, e: number) {
   return [0x8a2f2f, 0x2f4f7a, 0xbfbfbf, 0x2f2f33, 0x5a6a3a][(index + Math.floor(j / 18) + e + 2) % 5]
 }
@@ -41,7 +41,7 @@ export type Kerb = { x: number; d: number; yaw: number; key: number; tint: numbe
 /**
  * Cars parked along the kerb of a street or turn section, nearest first (by distance along the path). Right-hand
  * traffic: on the right (x > 0) they face away from the camera (yaw 0, front towards -z), on the left towards it.
- * Lite draws them as boxes baked into the scenery; medium and max as fleet cars (crowd). Keys are negative, so
+ * Lite draws them with its shared low-poly body, medium and max as fleet cars (both in the crowd). Keys are negative, so
  * they never share a roll with the cars that block.
  */
 export function kerbCars(s: Section): Kerb[] {
@@ -319,11 +319,6 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       box(x, 2.2, d - 0.1, 0.46, 0.46, 0.02, 0x1f5fbf)
       box(x, 2.18, d - 0.115, 0.22, 0.24, 0.01, 0xf4f4f4)
     }
-    /** Parked car along the kerb, long axis along the path. */
-    function parked(x: number, d: number, tint: number) {
-      box(x, 0.55, d, 1.7, 0.6, 4.1, tint)
-      box(x, 1.05, d + 0.3, 1.5, 0.48, 2.2, 0x223140)
-    }
     /** A standing fixture of an underground hall (see `undergroundFixtures`), at the section start. */
     function fixture(f: Fixture, start: number, floor: number) {
       const d = start + f.d,
@@ -447,7 +442,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         for (const [l, r] of [[-w, -1.9], [-1.9, 1.9], [1.9, w]]) flat(under ?? shade, l, r, d, e, top, under ? 0xd8dde4 : 0xc6cad0, tile(0))
         for (const x of [-1.7, 1.7]) flat(glow, x - 0.09, x + 0.09, d + 0.25, e - 0.25, top - 0.02, 0xeef5ff)
         tiles?.patch(-2.9, d, 2.9, e, 0.66)
-        if (j % 6 === 2) tiles?.pool(0, d + 1.5, 2.6, 0.97)
+        if (j % 6 === 2) tiles?.pool(0, d + 1.5, 2.6, 0.78)
       }
       const fronts = [0, 3, 4, 6, 5, 0],
         fascia = [0xb24a3a, 0x2f6a5a, 0x3a5488, 0xc8a040, 0x6a3a7a],
@@ -550,7 +545,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let d = concourseFirst; d < length - stairs - 3; d += concourseBay) {
         // Beams across the hall on every column line, and pools of light in the bays between them.
         box(0, top - 0.22, start + d, 2 * w, 0.44, 0.5, 0xcfc8ba)
-        tiles?.pool(0, start + d + 4.5, 3.6, 0.96)
+        tiles?.pool(0, start + d + 4.5, 3.6, 0.74)
         if ((d - concourseFirst) % (2 * concourseBay) === 0) for (const e of [-1, 1]) tiles?.pool(e * 5.9, start + d + 4.5, 2, 0.75)
       }
       for (const e of [-1, 1]) box(e * concourseColumns, top - 0.2, start + length / 2, 0.5, 0.4, length - 2 * stairs, 0xcfc8ba)
@@ -560,8 +555,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         box(0, top - 0.72, start + d - 0.05, 3.0, 0.09, 0.02, 0xeef2f6)
         for (const e of [-1, 1]) box(e * 1.4, top - 0.35, start + d, 0.03, 0.3, 0.03, 0x2c3036)
       }
-      // Daylight from the stairs up reaches further into the hall than in the underpass.
-      tiles?.patch(-w, to - 30, w, to - 8, 0.2, 0.88)
+      // Brighter towards the stairs up (their daylight starts at the foot); lamp light, never sun, inside the hall.
+      tiles?.patch(-w, to - 30, w, to - 8, 0.2, 0.62)
       for (const e of [-1, 1]) {
         box(e * (sw + 0.35), 1.95, start + 0.6, 0.7, 3.9, 0.7, 0x4a4640)
         box(e * (sw + 0.35), 4.1, start + 0.6, 0.42, 0.42, 0.42, 0xfff0c8)
@@ -858,10 +853,9 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             for (let j = 6; j < length - 6; j += 18) {
               const d = start + j
               if (gap(d, 3) || (s.van && Math.abs(d - s.van.z) < 9)) continue
-              // Lite bakes the parked cars as boxes; medium and max draw them as fleet cars (crowd, kerbCars).
-              if (kerbParked(s.index, j, e)) {
-                if (lite) parked(e * kerbLane, d, kerbTint(s.index, j, e))
-              } else if (!lite || j % 36 === 6) {
+              // Parked cars are drawn by the crowd (kerbCars): fleet cars on medium and max, the lite body on lite.
+              if (kerbParked(s.index, j, e)) continue
+              if (!lite || j % 36 === 6) {
                 if (lite) box(e * 6.0, 1.2, d, 0.08, 2.4, 0.08, 0x5a5e66)
                 else rod(e * 6.0, 1.2, d, 0.07, 2.4, 0x5a5e66)
                 box(e * 6.0, 2.5, d, 0.62, 0.62, 0.06, 0xd8262a)
