@@ -7,6 +7,7 @@ import { current, length, type Route } from './routes'
 import type { Setting, Quality } from './tier'
 import { musicOn, setMusic, toggleMusic } from './audio/control'
 import { canVibrate, haptics, hapticsOn, setHaptics } from './haptics'
+import { sfx } from './audio/sfx'
 import { Hints, hintsDue, markHints, resetHints } from './hints'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
@@ -97,7 +98,7 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
   })
   for (const role of ['runner', 'chaser'] as const) button('#' + role, () => start(role))
 }
-/** Speaker icon of the sound button: waves while music plays, a cross when it is off (CSS shows one). */
+/** Speaker icon of the sound button (music and effects): waves while sound is on, a cross when it is off (CSS shows one). */
 const speaker =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>'
 /**
@@ -118,6 +119,7 @@ export function hud(bus: Bus, role: Role) {
     ${tips.length ? `<div id="hint" role="status" class="swipe">${tips[0]}</div>` : ''}
     <button id="sound" type="button">${speaker}</button>`
   haptics(bus, role)
+  sfx(bus, role)
   const hint = main.querySelector<HTMLElement>('#hint')
   const hints = new Hints(tips.length)
   let shown = 0
@@ -135,7 +137,7 @@ export function hud(bus: Bus, role: Role) {
       hint.style.animation = ''
     }
   }
-  // Music on/off during a run: the same setting as the menu switch. It sits above the canvas, so a tap here never
+  // Sound (music and effects) on/off during a run: the same setting as the menu switch. It sits above the canvas, so a tap here never
   // reaches the swipe handler; it drops focus so keys keep steering.
   const sound = main.querySelector<HTMLButtonElement>('#sound')!
   const show = () => {
