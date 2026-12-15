@@ -70,6 +70,15 @@ export const strings = {
       van: 'Бус!',
     },
     loading: 'Завантаження вулиці',
+    loadingSteps: {
+      street: 'Фото вулиці',
+      scene: 'Місто',
+      traffic: 'Світло, машини й перехожі',
+      heroes: 'Бігун і переслідувач',
+      sheets: 'Двори, парк і переходи',
+      music: 'Музика',
+      shaders: 'Підготовка графіки',
+    } as Record<string, string>,
     photoFailed: 'фото недоступне',
   },
   en: {
@@ -142,6 +151,15 @@ export const strings = {
       van: 'Van!',
     },
     loading: 'Loading the street',
+    loadingSteps: {
+      street: 'Street photos',
+      scene: 'The city',
+      traffic: 'Light, cars and people',
+      heroes: 'Runner and chaser',
+      sheets: 'Courtyards, park and underpasses',
+      music: 'Music',
+      shaders: 'Preparing graphics',
+    } as Record<string, string>,
     photoFailed: 'photo unavailable',
   },
 }

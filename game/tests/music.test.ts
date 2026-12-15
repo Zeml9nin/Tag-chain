@@ -341,3 +341,27 @@ it('fetches a piece again on its next cue after a failed download', async () => 
     warn.mockRestore()
   }
 })
+
+it('preloads the next piece for the loading screen and reports a failed file as skipped', async () => {
+  const p = content.music.all()[0]
+  let fail = true
+  const fetched: string[] = []
+  const get = async (url: string) => {
+    fetched.push(url)
+    return fail ? new Response(null, { status: 503 }) : new Response(bytesOf(url).slice().buffer)
+  }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const player = new Player(fakeContext(), get)
+  try {
+    expect(await player.preload(p)).toBe(false)
+    fail = false
+    expect(await player.preload(p)).toBe(true)
+    // The cue after the loading screen plays the parsed piece without fetching it again.
+    await player.play(p)
+    expect(player.synth.playing).toBe(p.id)
+    expect(fetched.length).toBe(2)
+  } finally {
+    player.synth.close()
+    warn.mockRestore()
+  }
+})

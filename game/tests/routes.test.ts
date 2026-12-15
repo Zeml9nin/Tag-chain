@@ -109,9 +109,9 @@ it('persists manual, resumes auto and latches pressure', () => {
   expect(q.selected).toBe('medium')
   writeSetting(storage, 'auto')
   q.choose(readSetting(storage))
+  // Auto starts on max on a capable device (defaultTier); frame drops still latch it lower.
+  expect(q.selected).toBe('max')
   sample(10, 2)
-  expect(q.selected).toBe('medium')
-  sample(10)
   expect(q.selected).toBe('max')
   sample(24)
   sample(10)

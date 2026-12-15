@@ -32,6 +32,9 @@
 // run's own route, no override: each type with stairs entered from the street (approach, stairs down, middle, stairs
 // up), the first van ambush with the rules 6 timing (runner at his nominal distance for each tick), and on max two
 // crossing frames over the eight-car cap where a far cross car in the portrait view angle is not drawn.
+// With "loading" as the third argument it captures the loading screens before the menu and before a run on a phone
+// (files <outDir>/<tier>-menu.jpg, <tier>-run.jpg, max-menu-uk.jpg; each held at a step by delaying a file) and prints each loading screen's step times and
+// whether the first 120 run frames add a shader program or a texture (see the block below).
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -124,6 +127,78 @@ if (lookdev) {
       return { median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)] }
     })
     console.log(tier, 'SwiftShader at 2x, not a phone: frame ms', JSON.stringify(ms))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'loading') {
+  // Loading screens on a phone (docs/visual/loading): files <outDir>/<tier>-menu.jpg (before the menu, held at the
+  // heroes step by delaying one hero file) and <tier>-run.jpg (before the run, held at the music step by delaying the
+  // music files); <tier>-menu-uk.jpg in Ukrainian. A second, undelayed page load prints each loading screen's step
+  // times (debug.loaded) and checks that the first 120 run frames add no shader program and no texture.
+  const hold = async (page, pattern) => {
+    let release
+    const gate = new Promise((r) => (release = r))
+    await page.route(pattern, async (route) => {
+      await gate
+      await route.continue().catch(() => {})
+    })
+    return () => release()
+  }
+  const shot = async (page, name, step) => {
+    await page.waitForFunction((s) => document.querySelector('.loading .step')?.textContent === s, step, { timeout: 60000 })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(out, name + '.jpg'), quality: 84 })
+    console.log(name, await page.evaluate(() => document.querySelector('.loading').innerText.replace(/\s+/g, ' ')))
+  }
+  for (const tier of tiers) {
+    for (const locale of tier === 'max' ? ['en-GB', 'uk-UA'] : ['en-GB']) {
+      const uk = locale === 'uk-UA'
+      const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale })
+      page.on('pageerror', (e) => console.error(e.message))
+      // Medium is held at other steps than max (photos before the menu, route sheets before the run), so each capture
+      // shows a different step of the same screen.
+      const plan = tier === 'medium' && !uk
+        ? { menu: ['**/facades-*.*', 'Street photos'], run: ['**/shops-*.webp', 'Courtyards, park and underpasses'] }
+        : { menu: ['**/mh-chaser-*.bin', uk ? 'Бігун і переслідувач' : 'Runner and chaser'], run: ['**/*.mid', 'Music'] }
+      const before = await hold(page, plan.menu[0])
+      const sheets = plan.run[0].includes('shops') ? await hold(page, plan.run[0]) : () => {}
+      await page.goto(base + '?tier=' + tier + '&debug')
+      if (tier !== 'lite') await shot(page, tier + '-menu' + (uk ? '-uk' : ''), plan.menu[1])
+      before()
+      await page.waitForSelector('#runner', { timeout: 120000 })
+      if (!uk) {
+        const release = plan.run[0].includes('shops') ? sheets : await hold(page, plan.run[0])
+        await page.evaluate(() => document.querySelector('#runner').click())
+        await shot(page, tier + '-run', plan.run[1])
+        release()
+        await page.waitForSelector('aside', { timeout: 120000 })
+      }
+      await page.close()
+    }
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForSelector('#runner', { timeout: 120000 })
+    const menu = await page.evaluate(() => window.tagChain.loaded)
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside', { timeout: 120000 })
+    const run = await page.evaluate(() => window.tagChain.loaded)
+    const first = await page.evaluate(async () => {
+      const d = window.tagChain
+      let programs = 0,
+        textures = 0
+      for (let i = 0; i < 120; i++) {
+        await new Promise(requestAnimationFrame)
+        programs = Math.max(programs, d.stats.programs)
+        textures = Math.max(textures, d.stats.textures)
+      }
+      return { warm: d.warm, programs, textures }
+    })
+    console.log(tier, 'SwiftShader, not a phone: loading ms', JSON.stringify({ menu, run }))
+    console.log(tier, 'first 120 run frames', JSON.stringify(first), first.programs === first.warm.programs && first.textures === first.warm.textures ? 'nothing new' : 'NEW PROGRAMS OR TEXTURES')
     await page.close()
   }
   await browser.close()

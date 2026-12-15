@@ -67,6 +67,8 @@ export function batch(scene: T.Scene, geometry: T.BufferGeometry, material: T.Ma
   mesh.frustumCulled = false
   mesh.visible=false
   mesh.count = 0
+  // Colour buffer up front: made lazily by the first setColorAt it would change the shader mid-run (a recompile).
+  mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
   scene.add(mesh)
   const cellAttr = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
   geometry.setAttribute('cell', cellAttr)

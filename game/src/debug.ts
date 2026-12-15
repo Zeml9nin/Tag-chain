@@ -19,6 +19,10 @@ export const debug = {
   route: null as import('./routes').Route | null,
   /** Camera position of the look-dev slice (src/visual/slice.ts). */
   view: null as string | null,
+  /** Last loading screen: kind (menu or run), tier drawn, milliseconds per step and in total (see main.ts). */
+  loaded: null as null | { kind: string; tier: string; ms: Record<string, number>; total: number; timedOut: boolean; skipped: string[] },
+  /** Shader programs and textures on the GPU when the loading screen ended (render.ts `steps`). */
+  warm: null as null | { programs: number; textures: number },
   paused: false,
   /** The local role plays itself (runner: the attentive bot, chaser: the autopilot); actions are recorded as inputs. */
   auto: false,
@@ -36,6 +40,7 @@ export const debug = {
     calls: 0,
     triangles: 0,
     textures: 0,
+    programs: 0,
     frames: [] as number[],
     tier: 'lite' as string,
     /** True once the MakeHuman runner and chaser replaced the photo figures (medium and max). */

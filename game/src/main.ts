@@ -12,10 +12,11 @@ import { controls } from './input'
 import { home } from './content'
 import { loadLooks, loaded, progress, type Looks } from './photo'
 import { Quality, throughput, readSetting, writeSetting, type Setting } from './tier'
+import { runSteps, type Step } from './loading'
 import { debug } from './debug'
 import type { Tier } from './look'
 import * as ui from './ui'
-import { cue } from './audio/control'
+import { cue, prepareMusic } from './audio/control'
 
 const store: RecordingStore = new LocalRecordingStore(localStorage)
 let busy = false
@@ -26,7 +27,21 @@ const nav = navigator as Navigator & {
   deviceMemory?: number
   connection?: { effectiveType?: string; saveData?: boolean; downlink?: number }
 }
+/** Once at start: is there WebGL2, and which renderer (software rendering counts as weak)? */
+function probe(): { webgl: boolean; gpu?: string } {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2')
+    if (!gl) return { webgl: false }
+    const info = gl.getExtension('WEBGL_debug_renderer_info')
+    const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return { webgl: true, gpu: /swiftshader|llvmpipe|software|basic render/i.test(gpu) ? 'software' : undefined }
+  } catch {
+    return { webgl: false }
+  }
+}
 const quality = new Quality(setting, {
+  ...probe(),
   memory: nav.deviceMemory,
   cores: nav.hardwareConcurrency,
   saveData: nav.connection?.saveData,
@@ -46,12 +61,6 @@ function pressure() {
   quality.pressure()
 }
 for (const event of ['memorypressure', 'memorywarning', 'thermalpressure']) window.addEventListener(event, pressure)
-function gpu(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext('webgl2')
-  if (!gl) return ''
-  const info = gl.getExtension('WEBGL_debug_renderer_info')
-  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
-}
 function graphics(): ui.Graphics {
   return {
     setting,
@@ -66,35 +75,73 @@ function graphics(): ui.Graphics {
     },
   }
 }
-/** Start downloading the home city's photo looks if the tier wants them; redraw the title when they arrive. */
-function prepare() {
-  if (tier() === 'lite' || failed || loaded.has(home.theme)) return
-  const pending = loadLooks(home.theme)
-  const poll = () => {
-    if (loaded.has(home.theme) || failed) return
-    ui.progress(progress())
-    requestAnimationFrame(poll)
-  }
-  poll()
-  pending.then(
-    () => onTitle && title(),
-    (error) => {
+/** Longest wait of a loading screen (ms). Past it the menu or the run starts with what is ready; the rest goes on in the background. */
+const deadline = 20000
+/** Longest wait for the run's music file (ms); without it the run starts and the music joins when it arrives. */
+const musicWait = 4000
+/**
+ * Photo looks of a theme (and max's normal maps), reporting download progress. Undefined means lite: the tier is
+ * lite, or the download failed (then the session stays on lite, as before).
+ */
+async function looksFor(themeId: string, report: (f: number) => void): Promise<Looks | undefined> {
+  if (tier() === 'lite') return undefined
+  let looks = loaded.get(themeId)
+  if (!looks && !failed) {
+    const id = setInterval(() => report(progress()), 100)
+    try {
+      looks = await loadLooks(themeId)
+    } catch (error) {
       console.warn('Photo look unavailable, using lite', error)
       failed = true
-      if (onTitle) title()
-    },
-  )
-}
-function title() {
-  closeMenu()
-  const designs = { runner: load(create('runner')), chaser: load(create('chaser')) }
-  const looks = loaded.get(home.theme)
-  if (tier() === 'max' && looks) void looks.street?.extras?.().catch(pressure)
-  const view = render(designs, new Route(3, current), designs.runner.theme, looks ? tier() : 'lite', looks)
-  if (/swiftshader|llvmpipe|software/i.test(gpu(view.canvas)) && !quality.hints.gpu) {
-    quality.hints.gpu = 'software'
-    quality.choose(setting)
+    } finally {
+      clearInterval(id)
+    }
   }
+  if (looks && tier() === 'max') await looks.street?.extras?.().catch(pressure)
+  return looks
+}
+/**
+ * Show the loading screen and run its steps in two phases: downloads (photo looks), then the render's own steps
+ * (render.ts `steps`) and any extra ones. Progress is the share of the steps' weighted work; it never hangs: the
+ * whole screen waits at most `deadline` ms. Returns the view, built with the looks that arrived in time.
+ */
+async function loadScreen(
+  themeId: string,
+  build: (looks: Looks | undefined) => ReturnType<typeof render>,
+  run?: { state: ReturnType<typeof initial>; role: Role },
+  extra: Step[] = [],
+) {
+  const begin = performance.now()
+  const ms: Record<string, number> = {}
+  // Photo looks: 0..40% of the bar when they still have to download.
+  const fetching = tier() !== 'lite' && !failed && !loaded.has(themeId)
+  ui.loading(0, fetching ? 'street' : 'scene')
+  const share = fetching ? 0.4 : 0
+  const first = await runSteps([{ id: 'street', weight: 1, run: (r) => looksFor(themeId, r) }], (f, id) => ui.loading(f * share, id), deadline)
+  Object.assign(ms, first.ms)
+  const looks = loaded.get(themeId)
+  ui.loading(share, 'scene')
+  let at = performance.now()
+  const view = build(looks)
+  ms.scene = Math.round(performance.now() - at)
+  const second = await runSteps(
+    [...view.steps(run), ...extra],
+    (f, id) => ui.loading(share + f * (1 - share), id),
+    deadline - (performance.now() - begin),
+  )
+  Object.assign(ms, second.ms)
+  at = performance.now()
+  const report = { kind: run ? 'run' : 'menu', tier: looks ? tier() : 'lite', ms, total: Math.round(at - begin), timedOut: first.timedOut || second.timedOut, skipped: second.skipped }
+  if (debug.on) debug.loaded = report
+  if (report.timedOut) console.warn('Loading took too long, starting with what is ready', report)
+  return view
+}
+/** Loading screen, then the title scene and menu. `error` shows the save error line in the menu. */
+async function title(error = false) {
+  closeMenu()
+  closeMenu = () => {}
+  const designs = { runner: load(create('runner')), chaser: load(create('chaser')) }
+  const view = await loadScreen(home.theme, (looks) => render(designs, new Route(3, current), designs.runner.theme, looks ? tier() : 'lite', looks))
   let id = 0
   function loop(now: number) {
     view.title(now / 1000)
@@ -108,33 +155,19 @@ function title() {
     cancelAnimationFrame(id)
     view.dispose()
   }
-  ui.menu(start, false, graphics())
-  prepare()
-}
-/** Photo looks for a run's theme, showing the loading screen while they download. Undefined means lite. */
-async function photoFor(themeId: string): Promise<Looks | undefined> {
-  if (tier() === 'lite') return undefined
-  const ready = loaded.get(themeId)
-  if (ready || failed) return ready
-  let done = false
-  const pending = loadLooks(themeId).finally(() => (done = true))
-  const poll = () => {
-    if (done) return
-    ui.loading(progress())
-    requestAnimationFrame(poll)
-  }
-  poll()
-  try {
-    return await pending
-  } catch (error) {
-    console.warn('Photo look unavailable, using lite', error)
-    failed = true
-    return undefined
-  }
+  ui.menu(start, error, graphics())
+  // While the menu shows: download the run-only route sheets, so the loading screen before a run is mostly GPU work.
+  const street = loaded.get(home.theme)?.street
+  if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) street.detail(n).catch(() => {})
 }
 async function start(role: Role) {
   if (busy) return
   busy = true
+  // One WebGL context at a time: the title scene goes before the run's is built behind the loading screen.
+  closeMenu()
+  closeMenu = () => {}
+  ui.loading(0)
+  const music = prepareMusic('chase').catch(() => false)
   try {
     const opponent = await store.pickOpponent(role, c.rating)
     const recording = create(role, opponent)
@@ -144,14 +177,18 @@ async function start(role: Role) {
       other = load(opponent)
     const designs = role === 'runner' ? { runner: author, chaser: other } : { runner: other, chaser: author }
     const items = new Route(opponent.seed, opponent.setId ?? 'city-1')
-    const looks = await photoFor(other.theme.id)
-    if (tier() === 'max' && looks) await looks.street?.extras?.().catch(pressure)
-    closeMenu()
-    closeMenu = () => {}
-    play(recording, opponent, render(designs, items, other.theme, looks ? tier() : 'lite', looks), items)
+    const accounts = role === 'runner' ? [recording, opponent] : [opponent, recording]
+    const state = initial(accounts[0].startWallet, accounts[1].startWallet)
+    const view = await loadScreen(
+      other.theme.id,
+      (looks) => render(designs, items, other.theme, looks ? tier() : 'lite', looks),
+      { state, role },
+      [{ id: 'music', weight: 1, optional: true, timeout: musicWait, run: () => music }],
+    )
+    play(recording, opponent, view, items)
   } catch (error) {
     console.error(error)
-    ui.menu(start, true, graphics())
+    void title(true)
   } finally {
     busy = false
   }
@@ -263,7 +300,7 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
           recording.meta.depth,
           saved,
           () => start(role),
-          title,
+          () => title(),
           still,
           state.chaser.taken,
         ),

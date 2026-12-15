@@ -53,6 +53,10 @@ export class Player {
     this.parsed = { id: piece.id, song }
     return song
   }
+  /** Fetch and parse a piece ahead of its cue; true when it is ready to play. */
+  async preload(piece: Piece) {
+    return !!(await this.load(piece))
+  }
   /** Fade to `piece` (undefined: silence). A piece that fails to load leaves silence, never an error. */
   async play(piece: Piece | undefined) {
     this.target = piece?.id ?? ''

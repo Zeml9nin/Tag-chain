@@ -70,3 +70,7 @@ box-shadow:0 4px 10px #0006;display:grid;place-items:center;touch-action:manipul
 #sound .cross,#sound.off .wave{display:none}
 #sound.off .cross{display:inline}
 #sound.off{color:#ffdc2f}
+.loading h1{margin-bottom:5vh}
+.loading #load{height:10px;border-radius:5px;margin-top:22px;background:#ffffff26}
+.pct{margin-top:10px;font:italic 1000 clamp(22px,7vw,34px) Arial,sans-serif;letter-spacing:-.04em;color:#ffdc2f}
+.step{min-height:1.4em;margin:6px 0 0;color:#d0ddff;font-weight:400}

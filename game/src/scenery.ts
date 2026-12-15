@@ -184,6 +184,18 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     }
     return litShops
   }
+  /**
+   * Loading screen (render.ts prepare): every route sheet with its map in place before the run, so no sheet is
+   * downloaded, decoded or uploaded, and no sheet material recompiled, when its place first comes into view.
+   */
+  async function prepare() {
+    if (!photo?.detail) return []
+    const names = ['shops', 'courtyard', 'park', 'underpass']
+    const mats = [...names.map((n) => sheetOf(n)!), shopsLit()!]
+    await Promise.all(names.map((n) => photo.detail!(n)))
+    // The sheets' own `then` (registered first) has set each map by now.
+    return mats.filter((m) => m.map)
+  }
   let key = ''
   function rebuild(z: number) {
     const center = Math.floor(Math.max(0, z) / length),
@@ -923,6 +935,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   return {
     rebuild,
     illuminate,
+    prepare,
     dispose() {
       for (const mat of [road, wall, paint, glow, pavement, shade, ...specials.values(), ...(litShops ? [litShops] : [])]) {
         mat.dispose()
