@@ -89,7 +89,7 @@ export function render(
     if (disposed) return
     const live = fleet(tier,cache,renderer)
     scene.add(live.auto.group, live.truck.group)
-    const near = walkers.pedestrians(scene, tier === 'max', cache, photo?.faces)
+    const near = walkers.pedestrians(scene, tier === 'max', cache, { cast: photo?.cast, faces: photo?.faces, cloth: looks.chaser?.cloth })
     for (const texture of near.textures) renderer.initTexture(texture)
     const view = camera.clone()
     view.layers.enable(1)
@@ -265,7 +265,8 @@ export function render(
       for (const role of ['runner', 'chaser'] as const) {
         const old = models[role]
         old.root.removeFromParent()
-        release(old.root, retired)
+        // The street crowd keeps drawing with the shared faces and cloth sheets: do not drop them from the GPU.
+        release(old.root, retired, pedestrians ? [photo?.faces, looks.chaser?.cloth] : [])
         pair[role].root.traverse((n) => n.layers.set(0))
         models[role] = pair[role]
         heroes.push(pair[role])
@@ -328,15 +329,17 @@ function handle(canvas: HTMLCanvasElement, scene: Live) {
  * kept by their modules and upload again when next drawn; a map left undisposed keeps this renderer alive, so the
  * maps of the figures the heroes replaced are released once more when this render goes.
  */
-export function release(root: T.Object3D, maps?: T.Texture[]) {
+export function release(root: T.Object3D, maps?: T.Texture[], keep: (T.Texture | undefined)[] = []) {
   const resources = new Set<T.BufferGeometry | T.Material>()
   root.traverse((node) => {
     if (node instanceof T.InstancedMesh || node instanceof T.BatchedMesh) node.dispose()
     if (node instanceof T.Mesh) {
       resources.add(node.geometry)
       for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
-        m.map?.dispose()
-        if (m.map) maps?.push(m.map)
+        if (m.map && !keep.includes(m.map)) {
+          m.map.dispose()
+          maps?.push(m.map)
+        }
         resources.add(m)
       }
     }

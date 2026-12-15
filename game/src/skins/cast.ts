@@ -13,6 +13,19 @@ const cells = {
 /** Fabric cell name. */
 export type Cell = keyof typeof cells
 const names = Object.keys(cells) as Cell[]
+/** Position of a cell in the atlas, row by row from the top left. */
+export const cellIndex = (cell: Cell) => names.indexOf(cell)
+/** Portrait on the 3x3 faces sheet (column, row from the bottom) worn by an obstacle id at every distance. */
+export function faceOf(id: string): readonly [number, number] {
+  let face = faces.get(id)
+  if (!face) {
+    const key = ({ pixel: 'leather', hoodie: 'navy', 'hoodie-pixel': 'cap' } as Record<string, string>)[id] ?? id
+    const n = 2 + ['leather', 'cap', 'navy', 'scarf', 'beret', 'trench', 'puffer'].indexOf(key)
+    faces.set(id, (face = [n % 3, 2 - Math.floor(n / 3)]))
+  }
+  return face
+}
+const faces = new Map<string, [number, number]>()
 
 /** Atlas lookup per instance: cell corner, cell size and density, with tiling and mip selection in the shader. */
 export function atlasMaterial(map: T.Texture | undefined, box: boolean) {

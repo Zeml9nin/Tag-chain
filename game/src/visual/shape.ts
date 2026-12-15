@@ -18,6 +18,8 @@ export interface Surf {
   /** Part number for materials that shade parts differently (vehicles); stored in `cell.x` of untextured quads. */
   part?: number
   tex?: { map: 1 | 2; rect: Rect; tile?: [number, number]; tint?: number }
+  /** Garment slot a batch may recolour per instance (crowd: 1 coat, 2 legs, 3 headwear); stored as `slot` when set. */
+  slot?: number
 }
 /** Skin binding of a vertex: bone `a` with weight `w` (default 1), the rest on bone `b`. */
 export interface Skin {
@@ -65,7 +67,9 @@ export class Shape {
   private e: number[] = []
   private si: number[] = []
   private sw: number[] = []
+  private sl: number[] = []
   private skinned = false
+  private slotted = false
   /** With `photo` quads carry texture lookups and white tints; without it they carry flat colours only. */
   constructor(readonly photo: boolean) {}
   private vertex(p: V3, n: V3, uv: [number, number], f: Surf, skin?: Skin) {
@@ -81,6 +85,8 @@ export class Shape {
     this.si.push(skin?.a ?? 0, skin?.b ?? 0, 0, 0)
     this.sw.push(skin ? (skin.w ?? 1) : 1, skin ? 1 - (skin.w ?? 1) : 0, 0, 0)
     if (skin) this.skinned = true
+    this.sl.push(f.slot ?? 0)
+    if (f.slot) this.slotted = true
   }
   /** Smooth surface through a grid of points: rows[i][j], i along the body, j around it. */
   grid(rows: V3[][], o: Grid) {
@@ -180,6 +186,7 @@ export class Shape {
       g.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.si, 4))
       g.setAttribute('skinWeight', new T.Float32BufferAttribute(this.sw, 4))
     }
+    if (this.slotted) g.setAttribute('slot', new T.Float32BufferAttribute(this.sl, 1))
     g.computeBoundingSphere()
     return g
   }
