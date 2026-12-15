@@ -12,13 +12,13 @@ Plain list of what is planned. Status is updated when pull requests merge.
 | Rules 6, set `city-6` (preview only, may still change): two-way irregular cross traffic, people stepping into the chaser's way, closer van timing, three underground types, stairs slow both roles | on `visual-overhaul`, on the preview; not merged | `docs/rules6/decision.md` |
 | Loading screen before the menu and before each run; `auto` starts on Max where the device checks pass | on `visual-overhaul`, on the preview; owner phone test pending | `docs/visual/loading/decision.md` |
 
-Target devices: Max must hold 60 fps on a Pixel 6 Pro class phone and is the default there; a Redmi 7 class phone stays supported on Lite and Medium. Short sessions on the owner's Pixel 6 Pro hold 60 fps on Max ([results](visual/perf/results.md)); every limit change still waits for the 30-minute soak.
+Target devices: Max must hold 60 fps on a Pixel 6 Pro class phone and is the default there; a Redmi 7 class phone stays supported on Lite and Medium. Short sessions on the owner's Pixel 6 Pro hold 60 fps on Max ([results](visual/perf/results.md)); every limit change still waits for the 30-minute soak. Working rule from now on: new visual work is built for Max; on Lite a new effect is switched off unless it is free, and Lite is checked by the automated limits only (no captures, no polish). Medium stays as it is until the soak; removing it is proposed after the soak and needs the owner's word, because its limits go with it.
 
 | Phase | Item | Status | Where |
 |---|---|---|---|
 | 0 | Measuring on the phone: `?perf=1` overlay (frame time per minute over 30 minutes, tier and governor drops, calls, triangles, load times); the owner sends a screenshot | done for short sessions: Max holds 60 fps on the owner's Pixel 6 Pro and auto starts on Max there ([results](visual/perf/results.md)); the 30-minute soak is still open ([runbook](visual/perf/README.md)) | `docs/visual/perf/` |
 | 1 | UX quick wins: swipes clear of the system edge gestures, safe areas and thumb reach on a tall screen, haptics with a switch, first-run hints, one-tap retry | built, on the preview; phone feel not verified | `docs/visual/ux/` |
-| 1 | Visual leftovers: walkers through the van, car body past its collision box, box cars on Lite, far officers without camo, sun patch in the concourse, faint park shade | built except the car body past its collision box (needs the owner's word: a blocking car shorter than 3.6 m changes a test); park shade to judge on a phone | `docs/visual/leftovers/` |
+| 1 | Visual leftovers: walkers through the van, car body past its collision box, box cars on Lite, far officers without camo, sun patch in the concourse, faint park shade | built; the car body past its collision box (0.715 m at each end) is accepted as it is, so no test changes; park shade to judge on a phone | `docs/visual/leftovers/` |
 | 1 | Offline cache for repeat visits (service worker), so the loading screen is short the second time | built, on the preview ([decision](visual/offline/decision.md)); phone behaviour not verified | `docs/visual/offline/` |
 | 2 | Thirty minutes that stay dynamic: difficulty curve by minute, balance targets as numbers from `balance.mjs`, closer load for runner and chaser | in progress on `feat/phase2-curve` (step 1: baseline, tool, decision) | `docs/phase2/` |
 | 2 | Time of day that advances with the run, and weather, by light only | in progress on `feat/time-of-day` | `docs/visual/daytime/` |
@@ -33,5 +33,15 @@ Owner items:
 | Phone playtest of the preview (swipes at the screen edges, vibration, hints, offline start) and the 30-minute soak with `?perf=1` | owner | `docs/visual/perf/` |
 | Remaining vehicle sheets (26 of 38 types) | owner | `prompts/vehicle-skins-image-prompts.md` |
 | Licence and rights: owner review of image generator terms, lawyer check of `LICENSE`, `CLA.md`, `ASSETS-LICENSE.md`, trademark | owner | `LICENSE`, `ASSETS-LICENSE.md`, `CLA.md` |
+
+Decisions taken for the owner (delegated; each can be reversed in one small change):
+
+| Question | Decision | Why |
+|---|---|---|
+| Back gesture during a run | stays swallowed | a stray edge swipe must not end a run; the menu still obeys it |
+| Car body longer than its collision box | accepted | the fix shortens blocking cars and changes a vehicle test for a gap of 0.7 m that reads as a near miss |
+| First-run hints | once per role | runner and chaser have different controls to learn |
+| Offline cache page timeout | 3 s | long enough for a slow network, short enough that a dead one does not hold the menu |
+| Lite and Medium | Lite frozen (rule above); Medium decided after the soak | tier cost is in checking, not in code; Lite is the fallback for heat, weak phones and data saving |
 
 Rule: an item moves to "in progress" only when a branch or draft pull request exists for it.
