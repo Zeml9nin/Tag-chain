@@ -201,9 +201,12 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   view.canvas.addEventListener('webglcontextlost', pressure, { once: true })
   const bus = new Bus()
   const director = new CameraDirector(bus, role, ui.reduceMotion())
-  ui.hud(bus, role)
+  const acted = ui.hud(bus, role)
   const pending: Action[] = []
-  const detach = controls(view.canvas, (action) => pending.push(action))
+  const detach = controls(view.canvas, (action) => {
+    pending.push(action)
+    acted()
+  })
   // Rules 5: the opponent follows its recording, then the autopilot; only a catch or the cap ends the run.
   const fresh = items.rules >= 5
   const recorded = reader(opponent)
