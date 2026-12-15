@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest'
 import * as T from 'three'
-import { batch, carType, cars, scheme, size, stretch, wheelStretch } from '../src/visual/fleet'
+import { batch, blocker, carType, cars, scheme, size, stretch, wheelStretch } from '../src/visual/fleet'
 import { sedan } from '../src/visual/vehicles'
 import { crowd, kerbLimit } from '../src/crowd'
-import { kerbCars, pavementRoad } from '../src/scenery'
-import { Route, length } from '../src/routes'
+import { carriageway, crossHalf, kerbCars, kerbLane, pavementKerb, pavementRoad } from '../src/scenery'
+import { Route, length, segments } from '../src/routes'
 
 type Call = { key: number; x: number; z: number; yaw: number; travel: number; type: string; paint: number }
 /** A stand-in for the fleet: records every car and holds as many as the real batch. */
@@ -119,6 +119,41 @@ it('every car type stands on its wheels at street height with near-round wheels'
     // Wheels drawn along the car at most 1.7 times taller than long (they were up to 1.92 before).
     expect(s.y / (s.z * k)).toBeLessThan(1.7)
   }
+})
+
+it('every car type has real proportions next to a 1.75 m person and keeps clear of kerbs, poles and lanes', () => {
+  const g = sedan(true, 0xffffff, 1).build()
+  const all = cars.all()
+  for (const t of all) {
+    const s = size(t, [g])
+    expect(t.length).toBeGreaterThanOrEqual(3.6)
+    expect(t.length).toBeLessThanOrEqual(4.4)
+    expect(t.width).toBeGreaterThanOrEqual(1.6)
+    expect(t.width).toBeLessThanOrEqual(1.8)
+    expect(t.height).toBeGreaterThanOrEqual(1.4)
+    expect(t.height).toBeLessThanOrEqual(1.65)
+    // Near-uniform scale: never the half-length toy (length scale was 0.5 to 0.57 of the height scale).
+    expect(s.z / s.y).toBeGreaterThanOrEqual(0.84)
+    expect(s.x / s.y).toBeGreaterThanOrEqual(0.84)
+  }
+  const by = (k: 'length' | 'height') => [...all].sort((a, b) => a[k] - b[k]).map((t) => t.id)
+  expect(by('height')[0]).toBe('sedan')
+  expect(by('height').at(-1)).toBe('suv')
+  expect(by('length')[0]).toBe('hatch')
+  expect(blocker).toBe(cars.get('hatch'))
+  const widest = Math.max(...all.map((t) => t.width)),
+    longest = Math.max(...all.map((t) => t.length))
+  // Kerb (street, turn): tyres (outer face 0.893 of the 1.79 m model body) off the kerb, body outside the outer lane.
+  expect(kerbLane + (0.893 * widest) / 1.79).toBeLessThan(carriageway - 0.05)
+  expect(kerbLane - widest / 2).toBeGreaterThan(1.5 * Math.max(segments.get('street').width, segments.get('turn').width))
+  // Kerb slots 18 m apart, signs at x 6.0 in the free slots, lamps at 6.1: no car reaches them.
+  expect(18 - longest).toBeGreaterThan(10)
+  expect(kerbLane + (1.03 * widest) / 1.79).toBeLessThan(6.0)
+  // Cross road 8 m wide: a car crossing it, mirrors included, stays off the corners.
+  expect((1.03 * widest) / 1.79).toBeLessThan(crossHalf - 2)
+  // Road beside the pavement: two lanes 4.6 m apart, both clear of the pavement kerb.
+  expect(Math.abs(pavementRoad[0] - pavementRoad[1]) - widest).toBeGreaterThan(2)
+  expect(pavementKerb - (pavementRoad[0] + widest / 2)).toBeGreaterThan(2)
 })
 
 it('kerb cars are seeded, drawn on medium and max only, nearest first and capped per tier', () => {

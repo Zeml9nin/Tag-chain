@@ -25,7 +25,7 @@ it('keeps Lite outside vehicle loading', () => {
 })
 for (const tier of ['medium', 'max'] as const) {
   const detail = tier === 'max' ? 2 : 1
-  it(tier + ' profiles and glass fit the parked and rotated car envelopes', () => {
+  it(tier + ' draws every type at its real length, centred on the footprint, and within a lane in width', () => {
     const shape = sedan(true, 0xffffff, detail)
     const truck = van(true, detail)
     console.log(
@@ -36,29 +36,32 @@ for (const tier of ['medium', 'max'] as const) {
       truck.triangles + (truck.glass?.triangles ?? 0) + vanDoorPanel(true).triangles,
     )
     const layers = shape.glass ? [shape.build(), shape.glass.build()] : [shape.build()]
-    for (const layer of [shape, shape.glass])
-      if (layer) {
-        const g = layer.build()
+    for (const t of cars.all()) {
+      const scale = size(t, layers)
+      let w = 0,
+        front = 0,
+        rear = 0
+      for (const g of layers) {
         const pos = g.getAttribute('position'),
           cell = g.getAttribute('cell')
-        for (const t of cars.all()) {
-          const scale = size(t, layers)
-          let w = 0,
-            l = 0
-          for (let i = 0; i < pos.count; i++) {
-            const z = pos.getZ(i)
-            const dz =
-              cell.getX(i) === 8
-                ? T.MathUtils.smoothstep(z, 0.45, 1.05) *
-                  T.MathUtils.lerp(t.profile[1], t.profile[0], T.MathUtils.smoothstep(pos.getY(i), 0.94, 1.36))
-                : 0
-            w = Math.max(w, Math.abs(pos.getX(i)) * scale.x)
-            l = Math.max(l, Math.abs(z + dz) * scale.z)
-          }
-          expect(w).toBeLessThanOrEqual(0.71)
-          expect(l).toBeLessThanOrEqual(1.26)
+        for (let i = 0; i < pos.count; i++) {
+          const z = pos.getZ(i)
+          const dz =
+            cell.getX(i) === 8
+              ? T.MathUtils.smoothstep(z, 0.45, 1.05) *
+                T.MathUtils.lerp(t.profile[1], t.profile[0], T.MathUtils.smoothstep(pos.getY(i), 0.94, 1.36))
+              : 0
+          w = Math.max(w, Math.abs(pos.getX(i)) * scale.x)
+          front = Math.max(front, -(z + dz) * scale.z)
+          rear = Math.max(rear, (z + dz) * scale.z)
         }
       }
+      // Mirrors included, the widest car stays inside the narrowest blocking lane (courtyard, 2.2 m).
+      expect(w).toBeLessThanOrEqual(1.1)
+      expect(Math.max(front, rear)).toBeCloseTo(t.length / 2, 2)
+      // Centred on the footprint within 10 cm (the model's bumpers are not quite symmetric).
+      expect(Math.abs(front - rear)).toBeLessThan(0.1)
+    }
   })
   it(tier + ' keeps constant draw batches and releases instances, surfaces and shadows', () => {
     const texture = new T.Texture()

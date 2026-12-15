@@ -24,8 +24,8 @@ export function crossRoads(s: Section) {
   if (s.van) roads.push(s.van.z)
   return roads.sort((a, b) => a - b)
 }
-/** Kerb lane of the parked cars (street and turn), either side of the lanes. */
-export const kerbLane = 4.75
+/** Kerb lane of the parked cars (street and turn), either side of the lanes: the widest car (1.8 m) keeps its tyres 10 cm off the kerb at 5.6 m. */
+export const kerbLane = 4.6
 /** Whether the kerb slot j metres into section `index` on side e holds a parked car (otherwise a road sign). */
 export function kerbParked(index: number, j: number, e: number) {
   return (index * 7 + j / 6 + (e + 1)) % 5 < 3
