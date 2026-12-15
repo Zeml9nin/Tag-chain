@@ -69,6 +69,74 @@ export interface RouteSet {
    * Rules 6: chance per gap between two officer rows that a grandmother or a woman steps into the chaser's way.
    */
   granny?: number
+  /** Rules 7: stages of the run by section index (see `Stage`). */
+  stages?: readonly Stage[]
+  /** Rules 7: the chaser's speed over the runner's by run minute, `[from minute, metres per second]` ascending. */
+  edge?: readonly (readonly [number, number])[]
+}
+/**
+ * Rules 7: one stage of a run, from section `from` on (a runner at full speed passes about 6.1 sections a minute).
+ * Section types drawn in it (the set's weights among them), officer rows per section (a fraction is the seeded
+ * chance of one row more; park two fewer, a crossing keeps 4), chance per gap that a grandmother or a woman steps into the chaser's way (gap 0 at the section start
+ * included), van chance, and cash: the chance of an extra bundle on each half slot between two regular slots.
+ * The first `calm` sections of every stage after the first have one row fewer.
+ */
+export interface Stage {
+  from: number
+  types: readonly string[]
+  rows: number
+  granny: number
+  ambush: number
+  cash: number
+}
+const base7 = ['street', 'pavement', 'park', 'courtyard', 'turn']
+/** Rules 7 stage table of city-7 (docs/phase2/decision.md). Frozen with the set once released. */
+export const stages7: readonly Stage[] = [
+  { from: 0, types: base7, rows: 3, granny: 0.8, ambush: 0, cash: 0 },
+  { from: 6, types: base7, rows: 4, granny: 0.8, ambush: 0, cash: 0 },
+  { from: 12, types: [...base7, 'crossing', 'underpass'], rows: 4.5, granny: 0.85, ambush: 0, cash: 0 },
+  { from: 31, types: [...base7, 'crossing', 'underpass', 'arcade'], rows: 5, granny: 0.9, ambush: 0.3, cash: 0 },
+  { from: 62, types: [...base7, 'crossing', 'underpass', 'arcade', 'underpass-turn'], rows: 5.5, granny: 0.95, ambush: 0.3, cash: 0 },
+  { from: 92, types: [...base7, 'crossing', 'underpass', 'arcade', 'underpass-turn', 'concourse'], rows: 6, granny: 1, ambush: 0.4, cash: 0.5 },
+  { from: 122, types: [...base7, 'crossing', 'underpass', 'arcade', 'underpass-turn', 'concourse'], rows: 7, granny: 1, ambush: 0.45, cash: 1 },
+]
+/** Rules 7 chaser edge of city-7 by run minute. */
+export const edge7: readonly (readonly [number, number])[] = [
+  [0, 0.015],
+  [3, 0.035],
+  [8, 0.055],
+  [22, 0.06],
+]
+/** Sections with one row fewer at the start of every stage after the first. */
+export const calm = 2
+/** Stage number (0-based) of section i in a stage table. */
+export function stageIndex(stages: readonly Stage[], i: number) {
+  let k = 0
+  while (k + 1 < stages.length && i >= stages[k + 1].from) k++
+  return k
+}
+/** Chaser speed over the runner's at a tick (rules 7). */
+export function edgeAt(edge: readonly (readonly [number, number])[], tick: number) {
+  let e = 0
+  for (const [minute, v] of edge) if (tick >= minute * 60 * c.hz) e = v
+  return e
+}
+/**
+ * Nominal tick at which a chaser starting at 0 reaches z at the runner's speed plus the edge (no hits, no stairs),
+ * rounded. Rules 7 grandmothers time their step-in from it.
+ */
+export function chaseTick(edge: readonly (readonly [number, number])[], z: number) {
+  let t = 0,
+    at = 0
+  for (let k = 0; k < edge.length; k++) {
+    const v = c.speed.runner + edge[k][1]
+    const end = k + 1 < edge.length ? edge[k + 1][0] * 60 : Infinity
+    const reach = at + v * (end - Math.max(t, edge[k][0] * 60))
+    if (z <= reach) return Math.round((t + (z - at) / v) * c.hz)
+    at = reach
+    t = end
+  }
+  return 0
 }
 /** Versioned distribution. A set's order, weights and generation law must stay fixed. */
 export const sets = new Registry<RouteSet>()
@@ -95,8 +163,23 @@ sets.register({ id: 'city-5', weights: c.route.weights3, rules: 5, ambush: 0.3, 
  * closer timing (`ambush6`).
  */
 sets.register({ id: 'city-6', weights: { ...c.route.weights3, crossing: 4, ...undergroundWeights }, rules: 6, ambush: 0.3, granny: 0.6 })
+/**
+ * city-7: the city-6 law plus rules 7, a run that changes by the minute (phase 2). The section types, officer rows,
+ * people against the chaser, vans and extra cash come from the stage of the section (`stages7`, by section index),
+ * grandmothers can also stand at a section's start, and the chaser's speed edge grows by run minute (`edge7`).
+ * The weights are city-6's; `ambush` and `granny` are unused (the stage table holds them).
+ */
+sets.register({
+  id: 'city-7',
+  weights: { ...c.route.weights3, crossing: 4, ...undergroundWeights },
+  rules: 7,
+  ambush: 0.3,
+  granny: 0.6,
+  stages: stages7,
+  edge: edge7,
+})
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
-export const current = 'city-6'
+export const current = 'city-7'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
 export const granny = {
   /** Never where the chaser can be within the first 10 s of a run. */
@@ -183,13 +266,14 @@ export interface Section {
 }
 /** Nominal (earliest) runner arrival tick at a distance. */
 const arrive = (z: number) => Math.round(((z - c.lead) * c.hz) / c.speed.runner)
-function populate(seed: number, index: number, section: Section, rules: number, van?: Van, chance = 0) {
+function populate(seed: number, index: number, section: Section, rules: number, van?: Van, chance = 0, st?: Stage, quiet = false, edge?: Route['edge']) {
   const start = index * length,
     type = section.type
   const random = (k: number) => sample(seed, index, k)
   const items = section.items
   items.length = 0
-  const ramp = Math.min(1, index / 28)
+  // Rules 7: no ramp; the stage sets the rows, and the cash keeps the steady-state chance of city-6.
+  const ramp = st ? 1 : Math.min(1, index / 28)
   // At most one eligible payment slot per 12 s. Later slots can be skipped, never advanced.
   const spacing = (c.speed.runner * 120 * c.bundle) / 1000
   for (let k = Math.max(1, Math.ceil((start - c.lead) / spacing)); c.lead + k * spacing < start + length; k++) {
@@ -200,12 +284,30 @@ function populate(seed: number, index: number, section: Section, rules: number, 
         obstacle: content.obstacles.get('bundle'),
       })
   }
+  // Rules 7: an extra bundle on a half slot (halfway between two regular slots) with the stage's cash chance.
+  if (st && st.cash > 0)
+    for (let k = Math.max(1, Math.ceil((start - c.lead) / spacing - 0.5)); c.lead + (k + 0.5) * spacing < start + length; k++) {
+      const z = c.lead + (k + 0.5) * spacing
+      if (z >= start && sample(seed, k, 701) < st.cash)
+        items.push({ z, lane: Math.floor(sample(seed, k, 702) * 3) - 1, obstacle: content.obstacles.get('bundle') })
+    }
   const cash = items[0]
-  const rows = rules >= 3 && type.id === 'park' ? 3 + Math.floor(1.99 * ramp) : type.cars ? 4 : 5 + Math.floor(2.99 * ramp)
+  const bundles = st ? items.slice() : []
+  const rows = st
+    ? type.id === 'park'
+      ? Math.floor(st.rows) - 2
+      : type.cars
+        ? 4
+        : Math.floor(st.rows) + (random(9) < st.rows % 1 ? 1 : 0) - (quiet ? 1 : 0)
+    : rules >= 3 && type.id === 'park'
+      ? 3 + Math.floor(1.99 * ramp)
+      : type.cars
+        ? 4
+        : 5 + Math.floor(2.99 * ramp)
   const help = Math.floor(random(6) * 4)
   for (let row = 0; row < rows; row++) {
     const z = start + ((row + 0.5) * length) / rows
-    if (z < 24 || (cash && Math.abs(z - cash.z) < 6)) continue
+    if (z < 24 || (cash && Math.abs(z - cash.z) < 6) || bundles.some((b) => Math.abs(z - b.z) < 6)) continue
     const rand = (n: number) => random(50 + row * 100 + n)
     const car = type.cars && row % 2 === 0 && type.id !== 'courtyard'
     const parked = type.id === 'courtyard' && row % 3 === 0
@@ -220,7 +322,7 @@ function populate(seed: number, index: number, section: Section, rules: number, 
         // next lane 0.75 s before the runner would reach him, with the usual lean warning first.
         items.push(item)
         const hz = z + 3.2
-        if (!cash || Math.abs(hz - cash.z) >= 6) {
+        if ((!cash || Math.abs(hz - cash.z) >= 6) && bundles.every((b) => Math.abs(hz - b.z) >= 6)) {
           const out = lane === 0 ? (rand(41) < 0.5 ? -1 : 1) : 0
           const step = Math.round(((hz - c.lead) * c.hz) / c.speed.runner) - 45
           items.push({
@@ -273,7 +375,13 @@ function populate(seed: number, index: number, section: Section, rules: number, 
     }
     items.push(item)
   }
-  if (rules >= 6)
+  if (st)
+    // Rules 7: also gap 0 (the section start, halfway between the previous section's last row and this one's first),
+    // timed from the chaser's nominal pace with the edge.
+    for (let k = 0; k < rows; k++) {
+      if (random(1600 + k) < st.granny) grandmother(random, start + (k * length) / rows, items, 2000 + 100 * k, granny.looks, edge)
+    }
+  else if (rules >= 6)
     for (let k = 1; k < rows; k++) {
       if (random(1600 + k) < chance) grandmother(random, start + (k * length) / rows, items, 2000 + 100 * k, granny.looks)
     }
@@ -287,11 +395,11 @@ function populate(seed: number, index: number, section: Section, rules: number, 
  * clear of bundles and of the first 10 s. She waits on the kerb, leans the usual warning time, steps into the
  * nearest lane 1.2 s before the chaser's earliest arrival and then sidesteps like an officer. Only the chaser collides with her.
  */
-function grandmother(random: (k: number) => number, z: number, items: Item[], salt: number, looks: string[]) {
+function grandmother(random: (k: number) => number, z: number, items: Item[], salt: number, looks: string[], edge?: Route['edge']) {
   const r = (k: number) => random(salt + k)
   if (z < granny.first || items.some((a) => Math.abs(a.z - z) < (a.obstacle.kind === 'cash' ? granny.cash : 3))) return
   const side = r(2) < 0.5 ? -1 : 1
-  const arrival = Math.round((z * c.hz) / c.route.chaseSpeed)
+  const arrival = edge ? chaseTick(edge, z) : Math.round((z * c.hz) / c.route.chaseSpeed)
   // From the kerb she steps into the nearest lane (one lane, like every sidestep), then patrols.
   let lane = side
   const moves = [{ tick: Math.max(40, arrival - granny.lead), lane }]
@@ -371,6 +479,10 @@ export class Route {
   readonly rules: number
   private chance
   private granny
+  /** Rules 7: stage table by section index, if the set has one. */
+  readonly stages?: readonly Stage[]
+  /** Rules 7: chaser speed edge by run minute, if the set has one. */
+  readonly edge?: readonly (readonly [number, number])[]
   /** Make no future sections beyond the adjacent window. */
   constructor(
     readonly seed: number,
@@ -380,6 +492,10 @@ export class Route {
     this.rules = sets.get(set).rules ?? 1
     this.chance = sets.get(set).ambush ?? 0
     this.granny = sets.get(set).granny ?? 0
+    if (this.rules >= 7) {
+      this.stages = sets.get(set).stages
+      this.edge = sets.get(set).edge
+    }
     this.focus(0)
   }
   /** Adjacent pairs use disjoint groups so a change is guaranteed without storing history. */
@@ -410,6 +526,7 @@ export class Route {
       const candidates = this.weights.filter(([id]) => {
         const t = segments.get(id)
         return (
+          (!this.stages || this.stages[stageIndex(this.stages, j)].types.includes(id)) &&
           id !== a?.id &&
           id !== b?.id &&
           (j !== last || !t.bend) &&
@@ -427,7 +544,8 @@ export class Route {
   /** Section that may draw a van: a turn or crossing past the first sections, with a seeded roll. */
   private candidate(i: number) {
     const id = this.typeAt(i).id
-    return i >= 3 && (id === 'turn' || id === 'crossing') && sample(this.seed, i, 7) < this.chance
+    const chance = this.stages ? this.stages[stageIndex(this.stages, i)].ambush : this.chance
+    return i >= 3 && (id === 'turn' || id === 'crossing') && sample(this.seed, i, 7) < chance
   }
   /**
    * Van ambush of section i (rules 4), from the seed alone: a candidate with no other candidate in the
@@ -448,6 +566,16 @@ export class Route {
       officers: [],
     }
   }
+  /** Stage of section i (rules 7): its row of the stage table and whether it is one of the calm first sections. */
+  stageAt(i: number) {
+    if (!this.stages) return
+    const k = stageIndex(this.stages, i)
+    return { k, stage: this.stages[k], quiet: k > 0 && i - this.stages[k].from < calm }
+  }
+  private fill(j: number, s: Section) {
+    const st = this.stageAt(j)
+    populate(this.seed, j, s, this.rules, s.van, this.granny, st?.stage, st?.quiet, this.edge)
+  }
   /** Absolute index lookup in the live window. */
   at(i: number) {
     return this.slots[(i + 3) % 3]
@@ -464,7 +592,7 @@ export class Route {
       s.type = this.typeAt(j)
       s.turn = s.type.bend ? (sample(this.seed, j, 2) < 0.5 ? -1 : 1) : 0
       s.van = j >= 0 ? this.van(j) : undefined
-      if (j >= 0) populate(this.seed, j, s, this.rules, s.van, this.granny)
+      if (j >= 0) this.fill(j, s)
       else s.items.length = 0
     }
   }
@@ -478,7 +606,7 @@ export class Route {
       let s = this.at(j)
       if (s.index !== j) {
         s = { index: j, type: this.typeAt(j), turn: 0, items: [], van: this.van(j) }
-        populate(this.seed, j, s, this.rules, s.van, this.granny)
+        this.fill(j, s)
       }
       const item = s.items.find((it) => it.z > consumed && it.z >= z - 1e-8)
       if (item) {

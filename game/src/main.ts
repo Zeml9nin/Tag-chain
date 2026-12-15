@@ -1,7 +1,7 @@
 import './style.css'
 import { Bus, type Role, type Action, type RunRecording } from './types'
 import { config as c } from './config'
-import { Route, current } from './routes'
+import { Route, current, length } from './routes'
 import {endurance} from './endurance'
 import { initial, step } from './simulation'
 import { autopilot, steer } from './bot'
@@ -186,7 +186,7 @@ async function start(role: Role) {
     const designs = role === 'runner' ? { runner: author, chaser: other } : { runner: other, chaser: author }
     const items = new Route(opponent.seed, opponent.setId ?? 'city-1')
     const accounts = role === 'runner' ? [recording, opponent] : [opponent, recording]
-    const state = initial(accounts[0].startWallet, accounts[1].startWallet)
+    const state = staged(items, initial(accounts[0].startWallet, accounts[1].startWallet))
     const view = await loadScreen(
       other.theme.id,
       (looks) => render(designs, items, other.theme, looks ? tier() : 'lite', looks),
@@ -219,9 +219,16 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   // Rules 5: the opponent follows its recording, then the autopilot; only a catch or the cap ends the run.
   const fresh = items.rules >= 5
   const recorded = reader(opponent)
-  const read = fresh ? follow(opponent, items) : (s: ReturnType<typeof initial>) => recorded(s.tick)
   const accounts = role === 'runner' ? [recording, opponent] : [opponent, recording]
-  let state = initial(accounts[0].startWallet, accounts[1].startWallet),
+  const start0 = initial(accounts[0].startWallet, accounts[1].startWallet)
+  // Debug stage start (owner playtest): the opponent's recording does not fit a later start, so it plays on the autopilot.
+  const test = staged(items, start0) !== start0
+  const read = test
+    ? (s: ReturnType<typeof initial>) => autopilot(s, opponent.role, items)
+    : fresh
+      ? follow(opponent, items)
+      : (s: ReturnType<typeof initial>) => recorded(s.tick)
+  let state = staged(items, start0),
     last = performance.now(),
     accumulator = 0,
     ended = 0
@@ -258,15 +265,18 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
         try {
           localStorage.setItem('tag-chain.good.v3', activeTier)
         } catch {}
-      saving = store
-        .save(recording)
-        .then(() => {
-          localStorage.setItem('tag-chain.wallet.v2', String(state[role].wallet))
-        })
-        .then(
-          () => true,
-          () => false,
-        )
+      // A debug stage start is a test: no recording, the wallet stays as it was.
+      saving = test
+        ? Promise.resolve(false)
+        : store
+            .save(recording)
+            .then(() => {
+              localStorage.setItem('tag-chain.wallet.v2', String(state[role].wallet))
+            })
+            .then(
+              () => true,
+              () => false,
+            )
     }
   }
   function frame(now: number) {
@@ -321,6 +331,21 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
     }
   }
   requestAnimationFrame(frame)
+}
+/**
+ * Debug only (`?debug&stage=N`) on a set with stages (rules 7): the state at the first section of stage N, at the
+ * runner's nominal tick there (traffic, vans and officers keep their absolute timing). Otherwise the state as given.
+ */
+function staged(items: Route, state: ReturnType<typeof initial>) {
+  const n = debug.on ? debug.stage : null
+  if (!n || !items.stages || n > items.stages.length) return state
+  const z = items.stages[n - 1].from * length
+  return {
+    ...state,
+    runner: { ...state.runner, z: z + c.lead },
+    chaser: { ...state.chaser, z },
+    tick: Math.round((z * c.hz) / c.speed.runner),
+  }
 }
 // Look-dev slice of the visual overhaul (docs/visual): a separate chunk, opened only with ?lookdev.
 if (new URLSearchParams(location.search).has('lookdev')) void import('./visual/slice').then((m) => m.start())
