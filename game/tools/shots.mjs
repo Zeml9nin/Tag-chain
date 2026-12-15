@@ -793,7 +793,7 @@ async function routeFeel(tier, role) {
   }
   if (light) {
     // Every route type in sun and shade, its section borders, and the underpass entry, middle and exit.
-    await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+    if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
     const first = {}
     plan.types.slice(1, 200).forEach((name, i) => (first[name] ??= i + 1))
     const at = (kind, l) => first[kind] * 108 + l
@@ -813,16 +813,21 @@ async function routeFeel(tier, role) {
       ['underpass-middle', at('underpass', 50)],
       ['underpass-exit', at('underpass', 92)],
     ]
+    // Optional: ONLY=park,courtyard keeps the views whose name starts with one of them; MINUTE=28 fixes the clock
+    // (files get an m28- prefix). Live textures are printed with each view.
+    const only = process.env.ONLY?.split(','),
+      minute = process.env.MINUTE ? Number(process.env.MINUTE) : null
     for (const [name, distance] of views) {
-      const stats = await page.evaluate(async (d) => {
+      if (only && !only.some((o) => name.startsWith(o))) continue
+      const stats = await page.evaluate(async ([d, minute]) => {
         const hook = window.tagChain
-        Object.assign(hook, { distance: d, angle: 0, tick: 20 })
+        Object.assign(hook, { distance: d, angle: 0, tick: 20, minute })
         for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame)
-        const { bakes, section, calls, triangles } = hook.stats
-        return { bakes, section, calls, triangles }
-      }, distance)
+        const { bakes, section, calls, triangles, textures } = hook.stats
+        return { bakes, section, calls, triangles, textures }
+      }, [distance, minute])
       console.log(tier, name, Math.round(distance), JSON.stringify(stats))
-      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 86 })
+      await page.screenshot({ path: join(out, tier + '-' + (minute === null ? '' : 'm' + minute + '-') + name + '.jpg'), quality: 86 })
     }
     await page.close()
     return

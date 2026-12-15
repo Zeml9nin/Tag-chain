@@ -13,6 +13,8 @@ export function shopWall(mesh: Mesher, a: V, b: V, height: number, reverse: bool
   mesh.quad(left, right, [right[0], right[1] + height, right[2]], [left[0], left[1] + height, left[2]], uv, tint)
 }
 
+/** Metres of a section behind the run camera's section that the camera still sees (it stands 5.7 m behind the player). */
+export const unseen = 24
 /** Half-width of the carriageway (street, turn, crossing): parked cars stand between it and the lanes. */
 export const carriageway = 5.6
 /** Pavement: kerb on the left (road side) and the near facades on the right. */
@@ -108,15 +110,16 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     paint = material()
   // Photo facades keep their texture into the distance: the haze takes at most half of a wall, so far walls stay
   // buildings in front of the sharp skyline painting instead of fading into blank pale slabs.
-  if (photo) {
-    wall.customProgramCacheKey = () => 'facade-haze'
-    wall.onBeforeCompile = (s) => {
+  const haze = (m: T.Material) => {
+    m.customProgramCacheKey = () => 'facade-haze'
+    m.onBeforeCompile = (s) => {
       s.fragmentShader = s.fragmentShader.replace(
         '#include <fog_fragment>',
         '#ifdef USE_FOG\n gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.5*smoothstep(fogNear,fogFar,vFogDepth));\n#endif',
       )
     }
   }
+  if (photo) haze(wall)
   const pavement = surface(photo?.paving, photo?.tiles)
   // Lit flat colours for walls and props that should darken with the place's light (tunnel, courtyard).
   const shade = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
@@ -127,8 +130,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   props.frustumCulled = false
   scene.add(props)
   // Medium and max: round poles and bollards, and tree crowns, in place of boxes (lite keeps its boxes).
-  const rods = lite ? undefined : new T.InstancedMesh(rodGeometry(), new T.MeshLambertMaterial(), 400)
-  const crowns = lite ? undefined : new T.InstancedMesh(crownGeometry(), new T.MeshLambertMaterial({ vertexColors: true }), 160)
+  const rods = lite ? undefined : new T.InstancedMesh(rodGeometry(), new T.MeshLambertMaterial(), 1100)
+  const crowns = lite ? undefined : new T.InstancedMesh(crownGeometry(), new T.MeshLambertMaterial({ vertexColors: true }), 900)
   for (const m of [rods, crowns])
     if (m) {
       m.frustumCulled = false
@@ -156,11 +159,16 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     if (!photo?.detail) return undefined
     if (!specials.has(detail)) {
       const mat = material()
+      // The courtyard sheet is mostly house walls: they keep their photo into the distance like the street's facades,
+      // so the far end of the yard is houses and not a white wall of fog.
+      if (detail === 'courtyard') haze(mat)
       tiles?.attach(mat, detail === 'shops' ? 'wall' : 'place')
       specials.set(detail, mat)
       photo
         .detail(detail)
         .then((tex) => {
+          // Park and courtyard floors are seen at a grazing angle: filter them like the street's asphalt (light.ts).
+          if (detail === 'park' || detail === 'courtyard') tex.anisotropy = 4
           mat.map = tex
           mat.needsUpdate = true
         })
@@ -231,15 +239,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       into.setColorAt(into.count++, color.setHex(tint))
     }
     /**
-     * Medium and max tree: a round trunk and an irregular leafy crown (darker underneath), sized and
-     * tinted by a seed so a row of them never repeats exactly.
+     * Medium and max tree (see `treeParts`): a tapering trunk leaning a little, two limbs, and a crown of leafy
+     * clumps, darker underneath; size, lean, tint and clump layout come from the seed, so no two trees in a row match.
      */
-    function tree(x: number, d: number, seed: number) {
-      const k = (seed * 7919) % 13,
-        h = 3.2 + (k % 4) * 0.35,
-        r = 3.0 + (k % 5) * 0.3
-      rod(x, h / 2, d, 0.3, h, 0x4a3a2c)
-      box(x, h + r * 0.38, d, r, r * 1.15, r * (0.9 + (k % 3) * 0.08), [0x4a7236, 0x3f6630, 0x587c3e, 0x4d6b34][k % 4], 0, crowns)
+    function tree(x: number, d: number, seed: number, scale = 1) {
+      for (const p of treeParts(seed, scale)) {
+        if (p.crown) box(x + p.x, p.y, d + p.d, p.w, p.h, p.l, p.tint, p.tilt, crowns)
+        else box(x + p.x, p.y, d + p.d, p.w, p.h, p.w, p.tint, p.tilt, rods)
+      }
     }
     /** Upright round piece (pole, bollard, trunk): a box on lite. */
     const rod = (x: number, y: number, d: number, w: number, h: number, tint: number) => box(x, y, d, w, h, w, tint, 0, rods)
@@ -268,6 +275,20 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       const u = (n % 4) / 4 + 0.004,
         v = 1 - (Math.floor(n / 4) + 1) / 4 + 0.004
       return [u, v, u + 0.242 * rx, v + 0.242 * ry]
+    }
+    /**
+     * Flat ground of one sheet cell from x = l to r and d0 to d1 at height y, in squares of about `size` metres so the
+     * cell keeps its proportions (one stretched quad smears it). Every other square is mirrored, so the edges between
+     * squares continue the picture instead of showing a seam.
+     */
+    function tiled(mat: T.Material, l: number, r: number, d0: number, d1: number, y: number, size: number, n: number, tint = 0xffffff) {
+      const nx = Math.max(1, Math.round(Math.abs(r - l) / size)),
+        nd = Math.max(1, Math.round((d1 - d0) / size)),
+        [u0, v0, u1, v1] = cell(n)
+      for (let i = 0; i < nx; i++)
+        for (let k = 0; k < nd; k++)
+          flat(mat, l + ((r - l) * i) / nx, l + ((r - l) * (i + 1)) / nx, d0 + ((d1 - d0) * k) / nd, d0 + ((d1 - d0) * (k + 1)) / nd, y, tint,
+            [i % 2 ? u1 : u0, k % 2 ? v1 : v0, i % 2 ? u0 : u1, k % 2 ? v0 : v1])
     }
     /** A 12 m block of facades at x, floors of 4 m up to height h; ground floor from the shops sheet if asked. */
     function facade(x: number, d: number, span: number, h: number, j: number, shops = false) {
@@ -301,6 +322,47 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       }
       // Centre line of the side road.
       for (let x = x0 + 1; x < far; x += 4) flat(paint, s * x, s * (x + 2), zc - 0.07, zc + 0.07, 0.03, 0xf4eee2)
+    }
+    /**
+     * Medium and max park beside the alley on side e (park sheet): lawn in squares (fine near the alley, rough grass
+     * further out), flower beds with a kerbstone rim, a clipped hedge line, three rows of seeded trees and the tall
+     * hedge at the back.
+     */
+    function parkSide(e: number, start: number, sheet: T.Material) {
+      // A park behind the run camera (it never turns) is built only where the camera still sees it, its last metres.
+      const from = start < center * length ? length - unseen : 0
+      tiled(sheet, e * 5.72, e * 12.6, start + from, start + length, 0.01, 2.3, 2)
+      tiled(sheet, e * 12.6, e * 32, start + from, start + length, 0.01, 4.9, 3)
+      for (let j = from; j < length; j += 24) {
+        // Flower bed between the lamps and benches, a little above the lawn, rimmed with kerbstones.
+        const d0 = start + j + 16,
+          d1 = d0 + 6
+        tiled(sheet, e * 6.4, e * 7.8, d0, d1, 0.14, 1.4, 4)
+        for (const x of [6.4, 7.8]) side(sheet, e * x, d0, d1, 0, 0.14, 0xd8d2c8, cell(12, 1, 0.3))
+        for (const d of [d0, d1]) across(sheet, e * 6.4, e * 7.8, d, 0, 0.14, 0xd8d2c8, cell(12, 1, 0.3))
+      }
+      for (let j = from; j < length; j += 12) {
+        // Clipped hedge, 12 m pieces with a 2 m gap: top and the face towards the alley (the back is never seen).
+        const d0 = start + j + 1,
+          d1 = d0 + 10
+        flat(sheet, e * 13.3, e * 14.1, d0, d1, 1.0, 0xe4eedc, cell(9, 1, 0.25))
+        for (let k = 0; k < 4; k++) side(sheet, e * 13.3, d0 + k * 2.5, d0 + k * 2.5 + 2.5, 0, 1.0, 0xffffff, cell(9, 1, 0.4))
+        for (const d of [d0, d1]) across(sheet, e * 13.3, e * 14.1, d, 0, 1.0, 0xd8e4d0, cell(9, 0.3, 0.4))
+        tiles?.across(e * 13.3, e * 14.1, d0, 1)
+      }
+      for (let j = from; j < length; j += 12) {
+        const n = (start / length) * 61 + j * 5 + (e + 1) * 3
+        for (const [r, x] of [8, 17, 24].entries()) {
+          // The outer row is half as dense: further away, mostly in the haze.
+          if (r === 2 && j % 24) continue
+          const d = start + j + (r % 2) * 6 + 3 + (r === 2 ? (n % 3) - 1 : 0)
+          const k = n + r * 17
+          tiles?.canopy(e * x, d, 4.4, 1.8)
+          tree(e * (x + (r ? (k % 5) * 0.4 - 0.8 : 0)), d, k, r === 0 ? 1.05 : 0.85 + (k % 4) * 0.1)
+        }
+      }
+      // Tall hedge along the back, in 3 m pieces of the hedge cell.
+      for (let j = from; j < length; j += 3) side(sheet, e * 32, start + j, start + j + 3, 0, 3, 0xffffff, cell(9))
     }
     /** Traffic light pole with a dark head and a blue crossing sign (lights themselves are drawn live by the crowd). */
     function signal(x: number, d: number) {
@@ -755,18 +817,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       }
       const own = ['courtyard', 'park', 'underpass'].includes(kind)
       const detail = kind === 'pavement' ? 'shops' : own ? kind : ''
-      if (detail && photo?.detail && !specials.has(detail)) {
-        const mat = material()
-        tiles?.attach(mat, detail === 'shops' ? 'wall' : 'place')
-        specials.set(detail, mat)
-        photo
-          .detail(detail)
-          .then((tex) => {
-            mat.map = tex
-            mat.needsUpdate = true
-          })
-          .catch(() => {})
-      }
+      if (detail) sheetOf(detail)
       const sheet = own ? specials.get(kind) : undefined
       const roads = kind === 'crossing' ? crossRoads(s) : []
       const gap = (d: number, e = 0.6) => roads.some((zc) => Math.abs(d - zc) < crossHalf + e)
@@ -815,10 +866,17 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           }
           continue
         }
-        if (sheet) {
-          // Courtyard asphalt with manholes, park gravel.
-          const tile = kind === 'courtyard' ? 9 : 0
-          flat(sheet, -carriageway, carriageway, d, d + 3, 0, 0xffffff, cell(tile))
+        if (sheet && kind === 'park') {
+          // Park alley: the street's paving photo in a warm tint, a gravel shoulder and a kerbstone edge each side.
+          flat(pavement, -4.7, 4.7, d, d + 3, 0, 0xf0ebe2, [0, 0, 4.5, 1.5])
+          for (const e of [-1, 1]) {
+            tiled(sheet, e * 4.7, e * 5.4, d, d + 3, 0.005, 0.75, 0)
+            flat(sheet, e * 5.4, e * 5.72, d, d + 3, 0.09, 0xffffff, cell(12, 0.5, 0.5))
+            side(sheet, e * 5.72, d, d + 3, 0, 0.09, 0xd8d2c8, cell(12, 1, 0.3))
+          }
+        } else if (sheet) {
+          // Courtyard: worn asphalt (the street's photo, a little darker), a paved strip along each house.
+          flat(road, -carriageway, carriageway, d, d + 3, 0, 0xf2f0ec, [0, 0, 2, 1])
         } else if (kind === 'park') flat(paint, -5.2, 5.2, d, d + 3, 0, 0xc9b28a)
         else if (kind === 'courtyard') flat(paint, -carriageway, carriageway, d, d + 3, 0, 0x6f6a66)
         else flat(road, -carriageway, carriageway, d, d + 3, 0, photo ? 0xffffff : s.type.surface, [0, 0, 2, 1])
@@ -894,32 +952,34 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       if (kind === 'park') {
         // Open sky: lawn to the hedges, rows of trees, benches, lamps and a gate at both ends.
         for (const e of [-1, 1]) {
-          flat(sheet ?? paint, e * 5.2, e * 32, start, start + length, 0.01, sheet ? 0xffffff : 0x6f9a4c, sheet ? cell(2) : undefined)
-          side(paint, e * 5.25, start, start + length, 0, 0.12, 0xb8ad98)
-          side(sheet ?? paint, e * 32, start, start + length, 0, 3, sheet ? 0xffffff : 0x3e6a34, sheet ? cell(9) : undefined)
-          const rows = lite ? [7, 12] : [7, 12, 18]
-          for (let j = 0; j < length; j += 12)
-            for (const [r, x] of rows.entries()) {
-              const d = start + j + (r % 2) * 6 + 3
-              if (lite) {
+          if (sheet) parkSide(e, start, sheet)
+          else {
+            flat(paint, e * 5.2, e * 32, start, start + length, 0.01, 0x6f9a4c)
+            side(paint, e * 5.25, start, start + length, 0, 0.12, 0xb8ad98)
+            side(paint, e * 32, start, start + length, 0, 3, 0x3e6a34)
+          }
+          if (lite)
+            for (let j = 0; j < length; j += 12)
+              for (const [r, x] of [7, 12].entries()) {
+                const d = start + j + (r % 2) * 6 + 3
                 box(e * x, 1.4, d, 0.3, 2.8, 0.3, 0x4a3a2c)
                 box(e * x, 3.9, d, 2.6, 2.4, 2.6, [0x3f6a34, 0x4f7a3a][r % 2])
-              } else {
-                tiles?.canopy(e * x, d, 4.1, 1.4)
-                tree(e * x, d, (j / 12) * 5 + r * 3 + (e + 1))
               }
-            }
+          const bench = sheet ? 6.5 : 5.9
           for (let j = 12; j < length; j += 24) {
-            box(e * 5.9, 0.45, start + j, 0.6, 0.12, 1.8, 0x7a5a3c)
-            box(e * 6.2, 0.75, start + j, 0.1, 0.5, 1.8, 0x7a5a3c)
+            box(e * bench, 0.45, start + j, 0.6, 0.12, 1.8, 0x7a5a3c)
+            box(e * (bench + 0.3), 0.75, start + j, 0.1, 0.5, 1.8, 0x7a5a3c)
+            if (sheet) for (const k of [-1, 1]) box(e * bench, 0.2, start + j + k * 0.75, 0.55, 0.4, 0.08, 0x2f3a30)
           }
           if (!lite)
             for (let j = 6; j < length; j += 24) {
-              // Park lamp: slim round pole with a lantern on top.
-              rod(e * 5.6, 2.0, start + j, 0.1, 4.0, 0x2f3a30)
-              box(e * 5.6, 4.12, start + j, 0.26, 0.3, 0.26, 0x2f3a30)
-              box(e * 5.6, 4.1, start + j, 0.2, 0.22, 0.2, 0xffedb5)
-              box(e * 5.6, 4.31, start + j, 0.34, 0.06, 0.34, 0x2f3a30)
+              // Park lamp: slim round pole with a lantern on top, and its pool of light after sunset.
+              const x = sheet ? 6.0 : 5.6
+              tiles?.streetLamp(e * x, start + j)
+              rod(e * x, 2.0, start + j, 0.1, 4.0, 0x2f3a30)
+              box(e * x, 4.12, start + j, 0.26, 0.3, 0.26, 0x2f3a30)
+              box(e * x, 4.1, start + j, 0.2, 0.22, 0.2, 0xffedb5)
+              box(e * x, 4.31, start + j, 0.34, 0.06, 0.34, 0x2f3a30)
             }
           for (const d of [start + 1, start + length - 1]) {
             box(e * 5.6, 1.4, d, 0.8, 2.8, 0.8, 0x9a958a)
@@ -949,17 +1009,36 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         continue
       }
       if (kind === 'courtyard') {
-        // Houses on all sides: an arch in, panel walls left and right, a gate out; laundry, benches, a tree.
+        // Houses on all sides: an arch in, panel walls left and right, a gate out; laundry, benches, trees.
         for (const e of [-1, 1]) {
-          flat(sheet ?? paint, e * carriageway, e * 8.5, start, start + length, 0.01, sheet ? 0xffffff : 0x7d9a5a, sheet ? cell(8) : undefined)
+          if (sheet) {
+            // Paved strip along the houses in squares of the tiles cell, a kerbstone line at the asphalt.
+            tiled(sheet, e * carriageway, e * 8.5, start, start + length, 0.01, 2.9, 8)
+            flat(paint, e * (carriageway - 0.06), e * (carriageway + 0.2), start, start + length, 0.015, 0xa9a49c)
+            // Cornice along the roof line.
+            box(e * 8.3, 16.15, start + length / 2, 0.5, 0.3, length, 0x8a8078)
+          } else flat(paint, e * carriageway, e * 8.5, start, start + length, 0.01, 0x7d9a5a)
           for (let j = 0; j < length; j += 12) {
             const d = start + j
             // Medium and max: one low block on the left opens the yard to the sun (a patch on the floor behind it).
             const low = !lite && e < 0 && j === 48
             tiles?.roof(e * 8.5, d, 12, low ? 4 : 16)
             if (sheet) {
-              side(sheet, e * 8.5, d, d + 12, 0, 4, 0xffffff, cell(j % 24 === 0 ? 2 : 0))
-              if (!low) for (let y = 4; y < 16; y += 4) side(sheet, e * 8.5, d, d + 12, y, y + 4, 0xffffff, cell(1))
+              // 4 m squares so the photo keeps its proportions: entrances, plaster, ivy and garages below, balconies
+              // and panels above, each block a little different in tint.
+              const tint = [0xffffff, 0xf2e8dc, 0xe6ecee][(j / 12 + (e + 1)) % 3]
+              for (let k = 0; k < 3; k++) {
+                const a = d + k * 4,
+                  g = (j / 4 + k + (e + 1) * 2 + s.index) % 7
+                side(sheet, e * 8.5, a, a + 4, 0, 4, tint, cell(k === 1 ? 2 : [0, 4, 7, 5, 0, 3, 4][g]))
+                if (!low) for (let y = 4; y < 16; y += 4) side(sheet, e * 8.5, a, a + 4, y, y + 4, tint, cell((k + y / 4 + j / 12) % 5 === 0 ? 0 : 1))
+                // A lamp over each entrance: its pool on the yard after sunset.
+                if (k === 1 && !lite) {
+                  box(e * 8.38, 3.3, a + 2, 0.24, 0.16, 0.36, 0x3a3d42)
+                  box(e * 8.36, 3.2, a + 2, 0.2, 0.06, 0.3, 0xffedb5)
+                  tiles?.streetLamp(e * 7.6, a + 2)
+                }
+              }
             } else if (low) side(shade, e * 8.5, d, d + 12, 0, 4, 0xc8bba6)
             else {
               side(shade, e * 8.5, d, d + 12, 0, 16, [0xd8cdb8, 0xc8bba6][(j / 12) % 2])
@@ -978,9 +1057,26 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           [start + length - 0.5, true],
         ] as const) {
           // Building across the courtyard with an opening over the path: arch in, gate out.
-          tiles?.across(-8.5, 8.5, gate ? start + length : start, 16)
-          for (const e of [-1, 1]) across(shade, e * 4.6, e * 8.5, d, 0, 16, 0xc8bba6)
-          across(shade, -4.6, 4.6, d, 4.4, 16, 0xbfb29c)
+          if (sheet) {
+            // A house with windows and balconies over the opening, 20 m tall so the street's roofs behind it stay
+            // hidden; a cornice on top and a lintel over the opening.
+            const top = 20
+            tiles?.across(-8.5, 8.5, gate ? start + length : start, top)
+            for (const e of [-1, 1]) {
+              across(sheet, e * 4.6, e * 8.5, d, 0, 4, 0xf2e8dc, cell(gate ? 5 : 4))
+              for (let y = 4; y < top; y += 4) across(sheet, e * 4.6, e * 8.5, d, y, y + 4, 0xf2e8dc, cell(1))
+            }
+            for (let y = 4.4; y < top; y = Math.floor(y / 4) * 4 + 4)
+              for (let k = 0; k < 2; k++) across(sheet, -4.6 + k * 4.6, k * 4.6, d, y, Math.floor(y / 4) * 4 + 4, 0xf2e8dc, cell(1, 1, y % 4 ? 0.9 : 1))
+            box(0, top + 0.15, d, 17.4, 0.3, 1.4, 0x8a8078)
+            // The passage through the house: dark sides and soffit frame the daylight beyond.
+            for (const e of [-1, 1]) side(shade, e * 4.6, d - 0.8, d + 0.8, 0, 4.4, 0x77706a)
+            flat(shade, -4.6, 4.6, d - 0.8, d + 0.8, 4.4, 0x5e5852)
+          } else {
+            tiles?.across(-8.5, 8.5, gate ? start + length : start, 16)
+            for (const e of [-1, 1]) across(shade, e * 4.6, e * 8.5, d, 0, 16, 0xc8bba6)
+            across(shade, -4.6, 4.6, d, 4.4, 16, 0xbfb29c)
+          }
           box(0, 4.2, d, 9.4, 0.5, 1, 0x8c7a66)
           // The gate out stands open: two iron leaves folded back against the walls.
           if (gate) for (const e of [-1, 1]) box(e * 4.3, 1.1, d - 1.1, 0.06, 2.2, 2.2, 0x2a2c30)
@@ -990,7 +1086,18 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         if (lite) {
           box(-7.2, 1.6, start + 54, 0.3, 3.2, 0.3, 0x4a3a2c)
           box(-7.2, 3.8, start + 54, 2.4, 2.2, 2.4, 0x4f7a3a)
-        } else tree(-7.2, start + 54, 7)
+        } else if (s.index >= center) {
+          // Behind the run camera (it never turns) the yard's trees and sandbox are not built.
+          tree(-7.2, start + 54, 7 + s.index, 0.95)
+          tiles?.canopy(7.1, start + 28, 3.6, 1.1)
+          tree(7.1, start + 28, 11 + s.index, 0.85)
+          // Sandbox with a wooden rim on the right, in front of the second tree.
+          if (sheet) {
+            tiled(sheet, 6.1, 8.1, start + 70, start + 73, 0.2, 1.5, 11)
+            for (const x of [6.1, 8.1]) box(x, 0.12, start + 71.5, 0.12, 0.24, 3.1, 0x7a5a3c)
+            for (const dd of [70, 73]) box(7.1, 0.12, start + dd, 2.1, 0.24, 0.12, 0x7a5a3c)
+          }
+        }
         continue
       }
       // ---------------------------------------------------------------- street, turn, crossing, pavement
@@ -1134,6 +1241,45 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   }
 }
 
+/** One piece of a tree: a round trunk or limb (rods) or a leafy clump (crowns), relative to the tree's foot. */
+export type TreePart = { crown: boolean; x: number; y: number; d: number; w: number; h: number; l: number; tint: number; tilt: number }
+const leaves = [0x4a7236, 0x3f6630, 0x587c3e, 0x4d6b34, 0x5f7a32, 0x3b5e34]
+/**
+ * Pieces of the medium and max tree for a seed (deterministic, no random numbers): a trunk in two tapering pieces
+ * with a slight lean, two limbs, and four clumps (five on some trees of scale 1 or more): a big one on top, smaller ones
+ * round it, the lower ones darker. At most 252 triangles (36 per clump, 18 per rod).
+ */
+export function treeParts(seed: number, scale = 1): TreePart[] {
+  const rnd = (n: number) => ((Math.imul(seed * 97 + n * 131 + 7, 2654435761) >>> 0) % 1000) / 1000
+  const h = (2.6 + rnd(1) * 1.4) * scale,
+    r = (2.4 + rnd(2) * 1.0) * scale,
+    lean = (rnd(3) - 0.5) * 0.16,
+    base = leaves[Math.floor(rnd(4) * leaves.length)]
+  const at = (y: number) => -Math.sin(lean) * y
+  const shade = (k: number) => {
+    const c = new T.Color(base).multiplyScalar(k)
+    return c.getHex()
+  }
+  const parts: TreePart[] = [
+    { crown: false, x: at(h * 0.3), y: h * 0.3, d: 0, w: 0.34 * scale, h: h * 0.62, l: 0, tint: 0x4a3a2c, tilt: lean },
+    { crown: false, x: at(h * 0.8), y: h * 0.8, d: 0, w: 0.22 * scale, h: h * 0.5, l: 0, tint: 0x4f3f30, tilt: lean },
+  ]
+  for (const side of [-1, 1]) {
+    const a = side * (0.6 + rnd(5 + side) * 0.3)
+    parts.push({ crown: false, x: at(h) + side * 0.45 * scale, y: h + 0.35 * scale, d: (rnd(7 + side) - 0.5) * 0.6, w: 0.12 * scale, h: 1.3 * scale, l: 0, tint: 0x4f3f30, tilt: -a })
+  }
+  const top = h + r * 0.45,
+    cx = at(top)
+  parts.push({ crown: true, x: cx, y: top + r * 0.12, d: 0, w: r * 1.05, h: r * 0.95, l: r, tint: shade(1.04), tilt: (rnd(9) - 0.5) * 0.6 })
+  const clumps = 3 + (scale >= 1 && rnd(10) > 0.4 ? 1 : 0)
+  for (let k = 0; k < clumps; k++) {
+    const a = (k / clumps) * Math.PI * 2 + rnd(11 + k) * 1.2,
+      s = r * (0.55 + rnd(15 + k) * 0.2),
+      y = top - r * (0.1 + rnd(19 + k) * 0.25)
+    parts.push({ crown: true, x: cx + Math.cos(a) * r * 0.48, y, d: Math.sin(a) * r * 0.42, w: s * 1.1, h: s * 0.9, l: s, tint: shade(0.8 + rnd(23 + k) * 0.22), tilt: (rnd(27 + k) - 0.5) * 0.8 })
+  }
+  return parts
+}
 /** Unit round piece (diameter 1, height 1, centred): six sides and a top cap, no bottom (18 triangles). */
 function rodGeometry() {
   const g = new T.CylinderGeometry(0.5, 0.5, 1, 6, 1)
@@ -1143,7 +1289,7 @@ function rodGeometry() {
   return g
 }
 /**
- * Unit tree crown (about 1 m across): a dodecahedron (36 triangles) pushed in and out by a fixed
+ * Unit tree crown clump (about 1 m across): a dodecahedron (36 triangles) pushed in and out by a fixed
  * pattern so the silhouette reads as clumps of leaves, flattened underneath, with vertex colours darker below and
  * on the inner clumps. Deterministic, no random numbers.
  */
