@@ -272,12 +272,17 @@ async function runCurve(vite, set) {
   const w = process.argv.indexOf('--wallet')
   const wallet = w >= 0 ? Number(process.argv[w + 1]) || 0 : 0
   // `--quick`: 40 seeds, only the runner against the autopilot chaser at four skip shares, no load pass (for tuning).
-  const quick = process.argv.includes('--quick')
+  // `--chaser`: 200 seeds, only the chaser bots against the autopilot runner, no load pass (for tuning, under a minute).
+  const chaserOnly = process.argv.includes('--chaser')
+  const quick = process.argv.includes('--quick') || chaserOnly
+  // Rules 8: the autopilot runner starts with the scripted runner recordings' wallet (what a chaser meets on first launch).
+  const { scriptedWallet } = await vite.ssrLoadModule('/src/recordings.ts')
+  const pilotWallet = (sets.get(set).rules ?? 1) >= 8 ? scriptedWallet : wallet
   // `--try <json>`: tuning only; merged into the set's registered data (for example a pressure or edge) for this run.
   const tried = process.argv.indexOf('--try')
   if (tried >= 0) Object.assign(sets.get(set), JSON.parse(process.argv[tried + 1]))
   const loadSeeds = 40,
-    runSeeds = quick ? 40 : 200,
+    runSeeds = quick && !chaserOnly ? 40 : 200,
     minutes = Math.round(capTicks / (60 * c.hz)),
     perMin = 60 * c.hz
   // Mirrors the stairs rule in simulation.ts `advance` (0.55 of speed over 8 m at each end).
@@ -366,29 +371,35 @@ async function runCurve(vite, set) {
     'runner skilled v autopilot': { miss: 0.06, runner: 'bot', chaser: 'pilot' },
     'runner casual v autopilot': { miss: 0.2, runner: 'bot', chaser: 'pilot' },
   }
-  const configs = quick ? pilots : {
+  const chasers = {
+    'chaser skilled v autopilot': { miss: 0.06, runner: 'pilot', chaser: 'bot' },
+    'chaser casual v autopilot': { miss: 0.2, runner: 'pilot', chaser: 'bot' },
+  }
+  const configs = chaserOnly ? chasers : quick ? pilots : {
     'runner expert0 v autopilot': pilots['runner expert0 v autopilot'],
     'runner expert2 v autopilot': pilots['runner expert2 v autopilot'],
     'both skilled': { miss: 0.06, runner: 'bot', chaser: 'bot' },
     'both casual': { miss: 0.2, runner: 'bot', chaser: 'bot' },
     'runner skilled v autopilot': { miss: 0.06, runner: 'bot', chaser: 'pilot' },
     'runner casual v autopilot': { miss: 0.2, runner: 'bot', chaser: 'pilot' },
-    'chaser skilled v autopilot': { miss: 0.06, runner: 'pilot', chaser: 'bot' },
-    'chaser casual v autopilot': { miss: 0.2, runner: 'pilot', chaser: 'bot' },
+    ...chasers,
   }
   const survival = {}
   for (const [name, cfg] of Object.entries(configs)) {
     const alive = new Array(minutes).fill(0),
       price = Array.from({ length: minutes }, () => []),
       bribes = new Array(minutes).fill(0),
-      lengths = []
-    let paid = 0
+      lengths = [],
+      perRun = []
+    let paid = 0,
+      taken = 0
     let full = 0,
       passed30 = 0
     for (let seed = 0; seed < runSeeds; seed++) {
       const route = new Route(seed, set)
       const skip = skipper(route, seed, cfg.miss)
-      let s = initial(wallet)
+      let s = initial(cfg.runner === 'pilot' ? pilotWallet : wallet)
+      const paid0 = paid
       while (!s.result) {
         const inputs = {}
         for (const role of roles)
@@ -418,24 +429,29 @@ async function runCurve(vite, set) {
         price[minutes - 1].push(s.price)
       }
       lengths.push(s.tick / perMin)
+      perRun.push(paid - paid0)
+      taken += s.chaser.taken
     }
+    perRun.sort((a, b) => a - b)
     lengths.sort((a, b) => a - b)
     const q = (p) => +lengths[Math.min(lengths.length - 1, Math.floor(p * lengths.length))].toFixed(2)
     survival[name] = {
       alive,
       price: price.map((l) => (l.length ? l.sort((a, b) => a - b)[l.length >> 1] : null)),
       bribes,
-      summary: { p10: q(0.1), median: q(0.5), p90: q(0.9), reach30: +(full / runSeeds).toFixed(3), clean30: +((full - passed30) / runSeeds).toFixed(3), passed30, bribes: +(paid / runSeeds).toFixed(2) },
+      summary: { p10: q(0.1), median: q(0.5), p90: q(0.9), reach30: +(full / runSeeds).toFixed(3), clean30: +((full - passed30) / runSeeds).toFixed(3), passed30, bribes: +(paid / runSeeds).toFixed(2), bribesMedian: perRun[perRun.length >> 1], noBribe: +(perRun.filter((b) => !b).length / runSeeds).toFixed(3), taken: Math.round(taken / runSeeds) },
     }
   }
 
   // Print.
+  const piloted = Object.values(configs).some((cfg) => cfg.runner === 'pilot')
   const pad = (v, w = 6) => String(v).padStart(w)
   const f1 = (v) => (v / loadSeeds).toFixed(1)
   const blocking = (row) => kinds.reduce((a, k) => a + row[k], 0)
   console.log(
     `curve ${set}: ` + (quick ? 'quick, no load pass, ' : `load pass ${loadSeeds} seeds x ${minutes} min (catches off), `) +
-      `survival pass ${runSeeds} seeds (catches on, runner starts with $${wallet})` + (tried >= 0 ? ', tried ' + process.argv[tried + 1] : ''),
+      `survival pass ${runSeeds} seeds (catches on, runner starts with $${wallet}` +
+      (piloted ? `, the autopilot runner with $${pilotWallet})` : ')') + (tried >= 0 ? ', tried ' + process.argv[tried + 1] : ''),
   )
   console.log('Bot numbers, not a person. Per run and minute; stairs = seconds lost on stairs; lanes = lane changes the bot asked for.')
   for (const skill of quick ? [] : Object.keys(skills)) {
@@ -496,10 +512,11 @@ async function runCurve(vite, set) {
     )
   console.log('\nRun length in minutes (p10 / median / p90) and share reaching 30 minutes')
   for (const n of names) {
-    const { p10, median, p90, reach30, clean30, passed30, bribes } = survival[n].summary
+    const { p10, median, p90, reach30, clean30, passed30, bribes, bribesMedian, noBribe, taken } = survival[n].summary
     console.log(
       `${n.padEnd(28)} ${pad(p10)} / ${pad(median)} / ${pad(p90)}   reach 30: ${(reach30 * 100).toFixed(1)} %, clean ${(clean30 * 100).toFixed(1)} %, bribes per run ${bribes}` +
-        (passed30 ? ` (${passed30} runs end with the chaser ahead in another lane)` : ''),
+        (passed30 ? ` (${passed30} runs end with the chaser ahead in another lane)` : '') +
+        (configs[n].runner === 'pilot' ? `, median ${bribesMedian}, none ${(noBribe * 100).toFixed(1)} %, taken $${taken} per run; caught before 30: ${((1 - reach30) * 100).toFixed(1)} %` : ''),
     )
   }
   console.log(`\n(${((performance.now() - t0) / 1000).toFixed(0)} s)`)

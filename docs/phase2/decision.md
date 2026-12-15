@@ -204,3 +204,51 @@ A carried wallet buys one or two extra bribes, after which the doubling price ($
   - The opponent plays on the autopilot (a recording does not fit a later start). The run saves no recording and leaves the wallet as it was; the result screen shows "Recording unavailable".
   - Other sets ignore it. It is type-checked only; it was not opened in a browser or on a phone.
 - `npm run balance` (default mode) accepts bundles 66 m apart on rules 7 (half slots) instead of 132 m.
+
+## Step 5: the chaser's run against the autopilot runner
+
+**Cause.** A chaser whose opponent is not a human recording (first launch, or after a recording's last input) plays the autopilot runner. It runs into 35 % of the blocking rows it meets from the first second (`config.autopilotMiss`), about 5 hits a minute of 3 m each against a 6.5 m lead, and the scripted runners start with $0. So the skilled chaser bot caught it at a median of 0.35 min with 0.01 bribes per run (`curve-city-7.txt`). On first launch it was worse: the two scripted runner recordings play their own inputs for 65 to 71 s before the autopilot, and seed 27's recording has no inputs at all; the chaser bot caught them at 0.74 to 1.12 min (scratch run, 8 chaser skip patterns each).
+
+**Rule (rules 8, city-8 only; three lines).**
+- The autopilot runner's miss share comes from the set's table by run minute, `pilot8` in `game/src/routes.ts` (`[0, 0.05], [1, 0.1], [2, 0.15], [3, 0.2], [4, 0.25], [5, 0.35]`), read in `bot.ts` `mistake` at the tick; sets without the table (city-1 to city-7) keep the flat 35 %.
+- The scripted runner recordings on rules 8 start with `scriptedWallet` = $1,000 (`game/src/recordings.ts`), so the first touch is a bribe: the chaser takes cash, the runner gets the grace and the setback, the price doubles.
+- Their inputs are the autopilot runner's own (lever 3, needed: with the old scripted inputs the first-launch run ends within about a minute whatever the table says), so a first-launch chaser meets the same runner before and after the recording ends. The legacy (v2) scripted recordings and the scripted chasers are unchanged.
+
+A human runner's recording is untouched: its inputs play as before, and only the autopilot part after its last input uses the table (by the run's minute). Deterministic: the table is read at the state's tick and the miss is seeded per row, so a replay makes the same mistakes.
+
+**Tuning** (`node tools/balance.mjs --curve city-8 --chaser`, 200 seeds, 37 s; tables tried with `--try '{"pilot":...}'`, the wallet by editing the constant; skilled chaser p10 / median / p90 in minutes, bribes per run mean (median); casual chaser median, bribes mean; every variant ended 100 % of runs with a catch before minute 30):
+
+| Variant | Table | Wallet | Skilled | Bribes | Casual | Bribes |
+|---|---|---:|---|---|---:|---:|
+| 0 (before) | flat 0.35 | $0 | 0.18 / 0.35 / 0.84 | 0.01 (0) | 0.35 | 0.01 |
+| 1 | 0.04, 0.1 at 2, 0.2 at 4, 0.35 at 6 | $1,000 | 3.68 / 5.70 / 6.70 | 1.65 (2) | 6.52 | 1.90 |
+| 2 | 0.04, 0.1 at 1.5, 0.2 at 3, 0.35 at 4.5 | $1,000 | 3.24 / 4.01 / 5.69 | 1.35 (1) | 5.35 | 1.60 |
+| **3 (chosen)** | **0.05, +0.05 a minute, 0.35 from 5** | **$1,000** | **2.77 / 3.55 / 5.49** | **1.20 (1)** | **4.31** | **1.44** |
+| 4 | as 3 | $0 | 1.06 / 2.03 / 4.52 | 0.39 (0; 61.5 % none) | 3.69 | 0.58 |
+| 5 | as 3 | $2,000 | 3.92 / 4.73 / 5.57 | 1.99 (2) | 5.38 | 2.00 |
+| 6 | flat 0.35 | $1,000 | 0.92 / 1.30 / 1.88 | 1.00 (1) | 1.39 | 1.00 |
+
+Neither lever alone meets the targets: the table without the wallet leaves 61.5 % of runs without a bribe (4), the wallet without the table ends the run at about 1.3 min (6). Variant 3 is the most even ramp that meets every target with the skilled median nearest the middle of 2 to 5 min.
+
+**Final** (full `--curve city-8`, 200 seeds, [curve-city-8.txt](curve-city-8.txt); bots, not a person):
+
+| Target (priority order) | Measured | Met |
+|---|---|---|
+| (a) skilled chaser: median 2 to 5 min, p10 at least 1 min, 90 % caught before 30 | 3.55 min, p10 2.77, 100 % | yes |
+| (b) bribes per run: median at least 1, mean 1 to 3 | median 1, mean 1.20 (skilled), $1,400 taken per run; casual 1, 1.44, $1,870 | yes |
+| (c) casual chaser: median 3 to 8 min, 60 % caught | 4.31 min, 100 % | yes |
+| (d) runner rows unchanged | see below | yes |
+| (e) human runner recordings untouched | inputs replay as before; only the autopilot part follows the table | yes (by construction, `tests/rules8.test.ts`) |
+
+First launch (the scripted runners 56 and 27 as opponents, chaser bot with 8 skip patterns each, scratch run): caught at 3.5 to 5.8 min with 1 or 2 bribes (was 0.74 to 1.12 min, 0 or 1).
+
+Runner rows (200 seeds, $0 wallet, against the autopilot chaser; median min / reach 30 / bribes per run). This step does not touch them: `--curve city-8 --quick` prints the same runner rows on this branch and on its base 53ad5f6. The differences from city-7 are the metro's own effect or sampling noise:
+
+| Runner skips | city-7 (`curve-city-7.txt`) | city-8 (`curve-city-8.txt`) |
+|---|---|---|
+| 0 % | 22.75 / 25.5 % / 3.03 | 23.13 / 19.5 % / 3.03 |
+| 2 % | 19.48 / 5.5 % / 2.42 | 15.47 / 5.5 % / 2.40 |
+| 6 % | 12.81 / 0.5 % / 1.57 | 12.94 / 0.0 % / 1.61 |
+| 20 % | 1.96 / 0 % / 0.28 | 1.96 / 0 % / 0.29 |
+
+Versioning: city-1 to city-7 have no `pilot` table and take the old code path; their route digests and their autopilot replay digests are unchanged (`tests/rules8.test.ts`, values from 53ad5f6). The city-8 route digest stays `d189aedf` (its bot sample does not use the autopilot); city-8's autopilot replay digest changed on purpose (`95285ba8`, as city-7, to `d556b688`). The run is narrow: 80 % of the bot runs (p10 to p90) end with a catch between 2.8 and 6.3 minutes, because the table reaches 35 % at minute 5 whatever the chaser does; a person varies more, and the owner's phone runs are the acceptance.
