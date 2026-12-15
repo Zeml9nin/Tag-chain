@@ -32,6 +32,15 @@ segments.register({ id: 'turn', group: 1, width: 2.15, surface: 0x535b63, crowd:
 segments.register({ id: 'courtyard', group: 0, width: 2.2, surface: 0x8a7a6a, crowd: 2, cash: 1.2, cars: true, bend: false })
 segments.register({ id: 'park', group: 1, width: 3.2, surface: 0x4a6a3a, crowd: 1, cash: 1.4, cars: false, bend: false })
 segments.register({ id: 'underpass', group: 0, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: false })
+/**
+ * Underground variants (no released set uses them; city-1..city-5 are unchanged). arcade: an underground shopping
+ * passage; underpass-turn: an underpass that bends like a turn; concourse: a wide hall with rows of columns.
+ */
+segments.register({ id: 'arcade', group: 1, width: 1.9, surface: 0x3a3a40, crowd: 2, cash: 1.4, cars: false, bend: false })
+segments.register({ id: 'underpass-turn', group: 1, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: true })
+segments.register({ id: 'concourse', group: 0, width: 2.2, surface: 0x34343a, crowd: 2, cash: 1.3, cars: false, bend: false })
+/** Suggested weights of the underground variants for a new set (same weight as the underpass in city-3..5). */
+export const undergroundWeights: Readonly<Record<string, number>> = { arcade: 2, 'underpass-turn': 2, concourse: 2 }
 /** A released set of segment weights and generation law. */
 export interface RouteSet {
   id: string

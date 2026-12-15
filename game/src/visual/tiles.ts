@@ -15,17 +15,24 @@ import { directShade, drySurface, facadeFill, facadeKey } from './street'
 export interface TileLight {
   id: string
   mode: 'sun' | 'tunnel'
+  /** Tunnel only: light share of the bore away from lamps and stairs (default: the underpass's dark). */
+  base?: number
 }
 export const tileLights = new Registry<TileLight>()
 for (const id of ['street', 'pavement', 'crossing', 'turn', 'courtyard', 'park']) tileLights.register({ id, mode: 'sun' })
 tileLights.register({ id: 'underpass', mode: 'tunnel' })
+// Underground variants: the arcade and the concourse are lit through and through, the bent underpass is as dark
+// as the straight one.
+tileLights.register({ id: 'arcade', mode: 'tunnel', base: 0.2 })
+tileLights.register({ id: 'underpass-turn', mode: 'tunnel' })
+tileLights.register({ id: 'concourse', mode: 'tunnel', base: 0.2 })
 const lights = new Map(tileLights.all().map((t) => [t.id, t]))
 
 /** Each tile also covers this much of the section before it, so shade cast back over a border is kept. */
 export const margin = 16
 const half = 18
-/** Half-width of the tunnel below street level (walls of the underpass place). */
-const bore = places.get('underpass').walls[0]
+/** Half-width of a tunnel below street level (the walls of its place, the same on both sides). */
+const boreOf = (kind: string) => places.get(kind).walls[0]
 const arc = config.route.arc,
   radius = arc / (Math.PI / 2),
   bendStart = length / 2 - arc / 2
@@ -55,7 +62,7 @@ export function streetTiles(renderer: T.WebGLRenderer) {
   const modes = new T.Vector3()
   uniforms.tileWeight = { value: weights }
   uniforms.tileMode = { value: modes }
-  const capacity = [1500, 12, 1200]
+  const capacity = [1500, 12, 2400]
   const slots = [0, 1, 2].map((i) => {
     const target = new T.WebGLRenderTarget(288, length * 8, { format: T.RedFormat, depthBuffer: false })
     renderer.initRenderTarget(target)
@@ -126,7 +133,8 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     }
     slot.basis.set(x, z, Math.cos(yaw), Math.sin(yaw))
     slot.bend.set(turn, radius, bendStart, arc)
-    modes.setComponent(i, light.mode === 'tunnel' ? 1 : 0)
+    // A tunnel's mode is its bore half-width (always above 0.5); 0 is the sun.
+    modes.setComponent(i, light.mode === 'tunnel' ? boreOf(kind) : 0)
     if (slot.index !== index) {
       slot.index = index
       slot.ready = false
@@ -137,14 +145,15 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     if (light.mode !== 'tunnel') return
     // Below street level: dark, then daylight down each flight of stairs fading into the bore.
     const [, base, glow] = slot.layers
-    const w = bore + 0.1
-    quad(base, -w, 0, w, 0, w, length, -w, length, dark)
+    const w = boreOf(kind) + 0.1,
+      floor = light.base ?? dark
+    quad(base, -w, 0, w, 0, w, length, -w, length, floor)
     for (const [a, b, c] of [
       [0, stairs, stairs + 9],
       [length, length - stairs, length - stairs - 9],
     ]) {
       quad(glow, -w, a, w, a, w, b, -w, b, 1, 1, 0.9, 0.9)
-      quad(glow, -w, b, w, b, w, c, -w, c, 0.9, 0.9, dark, dark)
+      quad(glow, -w, b, w, b, w, c, -w, c, 0.9, 0.9, floor, floor)
     }
   }
   /** Shade of a wall from (x0, d0) to (x1, d1), h metres high, on the active tile. */
@@ -183,11 +192,21 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     if (Math.abs(cx) - rx > 6) return
     blob(slot.layers[0], cx, d - slot.index * length + y * sunD, rx, r * 3.2, 0.12, 1)
   }
-  /** Warm lamp pool on the floor below a lamp (tunnel tiles). */
-  function pool(x: number, d: number, r: number) {
+  /** Warm lamp pool on the floor below a lamp (tunnel tiles); a brighter value turns it white (see tunnelLight). */
+  function pool(x: number, d: number, r: number, value = lamp) {
     if (active < 0) return
     const slot = slots[active]
-    blob(slot.layers[2], x, d - slot.index * length, r, r * 1.2, lamp, dark)
+    blob(slot.layers[2], x, d - slot.index * length, r, r * 1.2, value, dark)
+  }
+  /**
+   * Light over a rectangle of a tunnel tile, from x0 to x1 and d0 to d1 (a lit shop front, a band under strip
+   * lights): value v0 at d0, changing evenly to v1 at d1.
+   */
+  function patch(x0: number, d0: number, x1: number, d1: number, v0: number, v1 = v0) {
+    if (active < 0) return
+    const slot = slots[active],
+      o = slot.index * length
+    quad(slot.layers[2], x0, d0 - o, x1, d0 - o, x1, d1 - o, x0, d1 - o, v0, v0, v1, v1)
   }
   let warmed = false
   let dead = false
@@ -307,7 +326,7 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     }
     for (const ink of inks) ink.dispose()
   }
-  return { section, roof, across, canopy, pool, advance, warm, attach, dispose, weights }
+  return { section, roof, across, canopy, pool, patch, advance, warm, attach, dispose, weights }
 }
 
 /**
@@ -346,8 +365,8 @@ vec4 streetLight(highp vec3 world){
       }
     }
     if(tileWeight[${i}]>0. && abs(x)<${half}. && d>-${margin}. && d<${length}.){
-      bool bored=tileMode[${i}]>.5 && d>=0. && abs(x)<${(bore + 0.05).toFixed(2)} && world.z<-.05;
-      float u=tileMode[${i}]>.5 && !bored && d>=0. ? (x<0. ? -1. : 1.)*max(abs(x),${(bore + 0.6).toFixed(2)}) : x;
+      bool bored=tileMode[${i}]>.5 && d>=0. && abs(x)<tileMode[${i}]+.05 && world.z<-.05;
+      float u=tileMode[${i}]>.5 && !bored && d>=0. ? (x<0. ? -1. : 1.)*max(abs(x),tileMode[${i}]+.6) : x;
       float l=texture2D(tileMap${i},vec2(.5+u/${2 * half}.,(d+${margin}.)/${length + margin}.)).r;
       if(d>=0.) own=vec4(l,tileWeight[${i}]*smoothstep(0.,4.,${half}.-abs(x)),x,bored ? 1. : 0.);
       else spill=min(spill,mix(1.,l,tileWeight[${i}]));
