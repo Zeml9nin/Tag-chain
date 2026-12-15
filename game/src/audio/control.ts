@@ -57,6 +57,16 @@ export function cue(use: MusicUse) {
   }
   apply()
 }
+/**
+ * Loading screen: fetch and parse the piece the next `cue(use)` will play, so the run starts with its music ready.
+ * Resolves false (skipped, never an error) when music is off, audio is not unlocked yet or the file fails.
+ */
+export async function prepareMusic(use: MusicUse) {
+  if (!on || !player) return false
+  const next = use === wanted && piece ? piece : pick(content.music.all(), use, turns[use] ?? 0)
+  if (!next) return false
+  return (await player).preload(next)
+}
 function apply() {
   if (!ctx || !player) return
   const c = ctx

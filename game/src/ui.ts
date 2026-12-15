@@ -52,13 +52,20 @@ export function progress(fraction: number | null) {
   bar.hidden = fraction === null
   bar.querySelector('span')!.style.width = `${Math.round((fraction ?? 0) * 100)}%`
 }
-/** Full-screen loading screen with a progress bar (0..1), shown before a run while photo assets download. */
-export function loading(fraction: number) {
-  if (!main.querySelector('article #load')) {
-    const s = strings[lang]
-    main.innerHTML = `<article><strong>${s.loading}</strong><div id="load"><span></span></div></article>`
+/**
+ * Full-screen loading screen, shown before the menu and before a run: the title, a progress bar (0..1) with its
+ * percentage, and the step being prepared (a key of strings.loadingSteps). Called only while loading, never per frame.
+ */
+export function loading(fraction: number, step = '') {
+  const s = strings[lang]
+  if (!main.querySelector('article.loading')) {
+    document.documentElement.lang = lang
+    main.innerHTML = `<article class="loading"><h1>${s.first} <em>${s.second}</em></h1><strong>${s.loading}</strong>
+      <div id="load"><span></span></div><b class="pct" aria-live="polite"></b><p class="step"></p></article>`
   }
   progress(fraction)
+  main.querySelector('.pct')!.textContent = `${Math.floor(fraction * 100)}%`
+  main.querySelector('.step')!.textContent = s.loadingSteps[step] ?? ''
 }
 /** Role selection. */
 export function menu(start: (role: Role) => void, error = false, graphics?: Graphics) {

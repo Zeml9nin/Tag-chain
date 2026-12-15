@@ -6,7 +6,7 @@ import { frame as pathFrame, width } from './path'
 import { scenery } from './scenery'
 import { ceilingAt, ground, placeAt } from './places'
 import { config } from './config'
-import { options } from './tier'
+import { options, pixelCap } from './tier'
 import { lookBack } from './skins/poses'
 import { debug } from './debug'
 import type { Design, Model, Street, Tier } from './look'
@@ -14,6 +14,7 @@ import type { Looks } from './photo'
 import type { initial, Item } from './simulation'
 import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
+import type { Step } from './loading'
 /**
  * A single scene owner for the title screen or a run. The lite tier, or a theme without a photo look,
  * draws the original flat street and characters; medium and max draw the downloaded photo looks.
@@ -56,7 +57,21 @@ export function render(
   const retired: T.Texture[] = []
   const heroParts: { dispose(): void }[] = []
   debug.stats.heroes = false
-  if (heroesFor(tier, !!photo)) void bringHeroes()
+  // Started by the loading screen (`steps`), or else by the first drawn frame; each runs once per render.
+  const wantHeroes = heroesFor(tier, !!photo),
+    wantStreet = streetFor(tier, photo)
+  let heroTask: Promise<void> | undefined
+  let streetTask: Promise<void> | undefined
+  const startHeroes = () => (heroTask ??= bringHeroes())
+  const startStreet = () =>
+    (streetTask ??= warming =
+      prepareStreet()
+        .catch((error) => console.warn('Street lighting unavailable', error))
+        .finally(() => {
+          warming = undefined
+        }))
+  /** While the loading screen draws warm-up frames, the debug stats (read by the tools) stay untouched. */
+  let quiet = false
   const firstBatch = scene.children.length
   const cast = crowd(scene, route, !!photo, photo?.cash, photo?.cast, photo?.faces, tier)
   const batches = photo ? scene.children.slice(firstBatch) : undefined
@@ -128,28 +143,31 @@ export function render(
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio, pixelCap(phone)))
     renderer.setSize(innerWidth, innerHeight)
   }
+  const phone = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
   resize()
   window.addEventListener('resize', resize)
   let last = 0,
     after = 0
   function draw() {
     renderer.render(scene, camera)
-    if (!debug.on) return
+    if (!debug.on || quiet) return
     const now = performance.now()
     const s = debug.stats
     s.calls = renderer.info.render.calls
     s.triangles = renderer.info.render.triangles
     s.geometries = renderer.info.memory.geometries
     s.textures = renderer.info.memory.textures
+    s.programs = renderer.info.programs?.length ?? 0
     s.tier = photo ? tier : 'lite'
     if (last) s.frames.push(now - last)
     if (s.frames.length > 240) s.frames.shift()
     last = now
   }
   function title(time: number) {
+    if (wantHeroes && !heroTask) void startHeroes()
     for (const role of ['runner', 'chaser'] as const) {
       const s = role === 'runner' ? -1 : 1
       const model = models[role]
@@ -180,11 +198,8 @@ export function render(
     if (!seam || Math.abs(z - previousZ) > 2) city.rebuild(z)
     previousZ = z
     tiles?.advance(index, seam)
-    if (center < 0 && streetFor(tier, photo)) {
-      warming = prepareStreet()
-        .catch(error => console.warn('Street lighting unavailable', error))
-        .finally(() => { warming = undefined })
-    }
+    if (wantStreet && !streetTask) void startStreet()
+    if (wantHeroes && !heroTask) void startHeroes()
     center = index
     const path = pathFrame(route, z)
     after = state.result ? after + dt : 0
@@ -280,6 +295,85 @@ export function render(
       console.warn('Heroes unavailable, keeping the photo figures', error)
     }
   }
+  /** Upload every map of every material in the scene (decoding any image not decoded yet). */
+  function upload() {
+    const seen = new Set<T.Texture>()
+    scene.traverse((node) => {
+      // A skinned figure first drawn later would make its bone texture then.
+      if (node instanceof T.SkinnedMesh && !node.skeleton.boneTexture) {
+        node.skeleton.computeBoneTexture()
+        renderer.initTexture(node.skeleton.boneTexture!)
+      }
+      const m = (node as T.Mesh).material
+      if (!m) return
+      for (const mat of Array.isArray(m) ? m : [m])
+        for (const value of Object.values(mat))
+          if (value instanceof T.Texture && !seen.has(value) && (value.image || value instanceof T.DataTexture)) {
+            seen.add(value)
+            renderer.initTexture(value)
+          }
+    })
+  }
+  /** Wait for the next display frame (or a short timer when the page is hidden) so the loading bar can paint. */
+  const yieldFrame = () => new Promise<void>((done) => (document.hidden ? setTimeout(done, 16) : requestAnimationFrame(() => done())))
+  /**
+   * The loading screen's work for this render, as steps with real progress: street lighting, traffic and crowd
+   * (run only), the two heroes, the route sheets (run only), then every shader compiled, every map uploaded and a few
+   * hidden frames drawn behind the loading screen so the tile light is baked and faded in and every buffer is on the
+   * GPU before the first visible frame. `run` is the run's first state; without it the steps prepare the title.
+   */
+  function steps(run?: { state: ReturnType<typeof initial>; role: Role }): Step[] {
+    const list: Step[] = []
+    if (run && wantStreet) list.push({ id: 'traffic', weight: 3, optional: true, run: startStreet })
+    if (wantHeroes) list.push({ id: 'heroes', weight: 3, optional: true, run: startHeroes })
+    if (run && photo?.detail)
+      list.push({
+        id: 'sheets',
+        weight: 1,
+        optional: true,
+        async run() {
+          const mats = await city.prepare()
+          if (disposed || !mats.length) return
+          // Each sheet material on a hidden quad, compiled with the scene's lights and fog, then removed.
+          const quad = new T.PlaneGeometry(1, 1)
+          const holder = new T.Group()
+          for (const m of mats) holder.add(new T.Mesh(quad, m))
+          for (const m of mats) if (m.map) renderer.initTexture(m.map)
+          try {
+            await renderer.compileAsync(holder, camera, scene)
+          } finally {
+            quad.dispose()
+          }
+        },
+      })
+    list.push({
+      id: 'shaders',
+      weight: 2,
+      async run(report) {
+        if (disposed) return
+        upload()
+        const view = camera.clone()
+        view.layers.enableAll()
+        await renderer.compileAsync(scene, view)
+        // Hidden frames: tiles bake one slot a frame and fade in over eight; heroes and buffers upload on first draw.
+        const frames = run ? 12 : 2
+        quiet = true
+        try {
+          for (let i = 0; i < frames && !disposed; i++) {
+            if (run) frame(run.state, run.role, 0, 0, 0)
+            else title(0)
+            report((i + 1) / frames)
+            await yieldFrame()
+          }
+        } finally {
+          quiet = false
+        }
+        // Read by the tools: what the first visible frame starts with (it should add no program and no texture).
+        if (debug.on) debug.warm = { programs: renderer.info.programs?.length ?? 0, textures: renderer.info.memory.textures }
+      },
+    })
+    return list
+  }
   function dispose() {
     if (disposed) return
     disposed = true
@@ -303,10 +397,11 @@ export function render(
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return handle(canvas, { title, frame, dispose })
+  return handle(canvas, { title, frame, dispose, steps })
 }
 
-type Live = { title(time: number): void; frame: Frame; dispose(): void }
+type Live = { title(time: number): void; frame: Frame; dispose(): void; steps: Steps }
+type Steps = (run?: { state: ReturnType<typeof initial>; role: Role }) => Step[]
 type Frame = (state: ReturnType<typeof initial>, role: Role, angle: number, dt: number, sub?: number) => void
 
 /**
@@ -320,6 +415,7 @@ function handle(canvas: HTMLCanvasElement, scene: Live) {
     canvas,
     title: (time: number) => live?.title(time),
     frame: ((state, role, angle, dt, sub) => live?.frame(state, role, angle, dt, sub)) as Frame,
+    steps: ((run) => live?.steps(run) ?? []) as Steps,
     dispose() {
       const s = live
       live = null

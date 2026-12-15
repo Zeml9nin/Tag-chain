@@ -13,6 +13,8 @@ export interface Hints {
   cores?: number
   coarse?: boolean
   gpu?: string
+  /** False when the browser gave no WebGL2 context (three.js needs it): lite. */
+  webgl?: boolean
 }
 /** Read the persisted setting. A `?tier=` URL parameter wins for this page load only. */
 export function readSetting(storage: Pick<Storage, 'getItem'> | undefined, search = ''): Setting {
@@ -38,11 +40,20 @@ export function writeSetting(storage: Pick<Storage, 'setItem'> | undefined, sett
  * Software renderers, small memory, few cores or slow frames get lite. Promotion requires additional live evidence.
  */
 export function detect(frameMs: number, h: Hints): Tier {
+  if (h.webgl === false) return 'lite'
   if (h.gpu && /swiftshader|llvmpipe|software|basic render/i.test(h.gpu)) return 'lite'
   if ((h.memory !== undefined && h.memory < 3) || (h.cores !== undefined && h.cores <= 4)) return 'lite'
   if (frameMs > 24) return 'lite'
 
   return 'medium'
+}
+/**
+ * The tier `auto` starts on: max wherever `detect` accepts the device for the photo tiers (it rejects software
+ * rendering, no WebGL2, memory under 3 GB, 4 cores or fewer and slow frames), else lite. The governor in `Quality`
+ * still drops max to medium (then lite) on frame drops or a memory warning, latched for the session.
+ */
+export function defaultTier(frameMs: number, h: Hints): Tier {
+  return detect(frameMs, h) === 'lite' ? 'lite' : 'max'
 }
 const profiles = new Registry<{ id: Tier; pixelRatio: number; anisotropy: number }>()
 profiles.register({ id: 'lite', pixelRatio: 0, anisotropy: 1 })
@@ -52,6 +63,10 @@ profiles.register({ id: 'max', pixelRatio: 1.65, anisotropy: 8 })
 export function options(tier: Tier, liteRatio: number) {
   const p = profiles.get(tier)
   return { pixelRatio: p.pixelRatio || liteRatio, anisotropy: p.anisotropy, antialias: false }
+}
+/** Highest pixel ratio of a screen on any tier: 1.5 on phones (touch screens), 2 elsewhere. */
+export function pixelCap(phone: boolean) {
+  return phone ? 1.5 : 2
 }
 /** Median of a list of numbers; 0 for an empty list. */
 export function median(values: number[]) {
@@ -83,7 +98,7 @@ export class Quality {
       (this.hints.downlink !== undefined && this.hints.downlink < 2) ||
       /2g/.test(this.hints.effectiveType ?? '')
       ? 'lite'
-      : detect(16, this.hints)
+      : defaultTier(16, this.hints)
   }
   /** A deliberate manual selection can override a previous guard. */
   choose(setting: Setting) {
