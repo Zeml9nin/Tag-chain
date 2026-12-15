@@ -10,15 +10,31 @@ export const fade = 0.5
 /** Most notes sounding at once; the oldest is cut when a new one needs a voice. */
 export const voices = 16
 
-/** Reads one piece in order and loops it at its length. Pure: time comes from the caller. */
+/**
+ * Reads one piece in order and loops it: the first pass runs from 0 to `length`, later passes from the song's loop
+ * `start` (default 0) to `length`, so the seam lands exactly on the next pass. Pure: time comes from the caller.
+ */
 export class Sequencer {
   private i = 0
   private base: number
+  /** Index of the first note at or after the loop start: where each later pass resumes. */
+  private first = 0
+  /** Seconds between passes once looping: length minus loop start. */
+  private span: number
   constructor(
     readonly song: Song,
     start: number,
   ) {
     this.base = start
+    const { notes, length } = song
+    const from = song.start ?? 0
+    this.span = length - from
+    while (this.first < notes.length && notes[this.first].time < from - 1e-6) this.first++
+    // A loop start with no note after it cannot loop: fall back to the whole piece.
+    if (this.first === notes.length || !(this.span > 0)) {
+      this.first = 0
+      this.span = length
+    }
   }
   /**
    * Emit each note that starts in [from, until), with its start on the caller's clock. Notes that fell before
@@ -26,17 +42,24 @@ export class Sequencer {
    */
   advance(from: number, until: number, emit: (note: Note, when: number) => void) {
     const { notes, length } = this.song
-    if (!notes.length || !(length > 0)) return
-    // Jump whole loops that were missed (a long stall) without walking each note.
-    if (from - this.base > length * 2) this.base += Math.floor((from - this.base) / length - 1) * length
+    if (!notes.length || !(length > 0) || !(this.span > 0)) return
+    // Jump whole loops that were missed (a long stall) without walking each note; the pass jumped to ends before `from`.
+    if (from - this.base > length * 2) {
+      const skip = Math.floor((from - this.base - length) / this.span)
+      if (skip > 0) {
+        this.base += skip * this.span
+        if (this.i < this.first) this.i = this.first
+      }
+    }
     for (let guard = notes.length * 4; guard > 0; guard--) {
       const note = notes[this.i]
       const when = this.base + note.time
       if (when >= until) return
       if (when >= from) emit(note, when)
       if (++this.i === notes.length) {
-        this.i = 0
-        this.base += length
+        // Next pass: resume at the loop start, which now sounds at the old pass's end.
+        this.i = this.first
+        this.base += this.span
       }
     }
   }

@@ -5,7 +5,7 @@ import type { Bus, Role } from './types'
 import type { Tier } from './look'
 import { current, length, type Route } from './routes'
 import type { Setting, Quality } from './tier'
-import { musicOn, setMusic } from './audio/control'
+import { musicOn, setMusic, toggleMusic } from './audio/control'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -88,6 +88,9 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
   main.querySelector<HTMLInputElement>('#music')!.onchange = (e) => setMusic((e.target as HTMLInputElement).checked)
   for (const role of ['runner', 'chaser'] as const) button('#' + role, () => start(role))
 }
+/** Speaker icon of the sound button: waves while music plays, a cross when it is off (CSS shows one). */
+const speaker =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="cross" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>'
 /** Display counters without replacing the canvas or intercepting swipes. */
 export function hud(bus: Bus, role: Role) {
   const s = strings[lang]
@@ -95,7 +98,23 @@ export function hud(bus: Bus, role: Role) {
     <b id="time"></b><b id="score"></b></div>
     <div id="funds"></div>
     <div><span>${role === 'runner' ? s.danger : s.close}</span><meter min="0" max="1"></meter>
-    <span id="gap"></span></div></aside><div id="sign"></div><output></output><small>${help()}</small><div id="edge"></div>`
+    <span id="gap"></span></div></aside><div id="sign"></div><output></output><small>${help()}</small><div id="edge"></div>
+    <button id="sound" type="button">${speaker}</button>`
+  // Music on/off during a run: the same setting as the menu switch. It sits above the canvas, so a tap here never
+  // reaches the swipe handler; it drops focus so keys keep steering.
+  const sound = main.querySelector<HTMLButtonElement>('#sound')!
+  const show = () => {
+    const on = musicOn()
+    sound.classList.toggle('off', !on)
+    sound.setAttribute('aria-label', on ? s.mute : s.unmute)
+    sound.title = on ? s.mute : s.unmute
+  }
+  show()
+  sound.onclick = () => {
+    toggleMusic()
+    show()
+    sound.blur()
+  }
   const meter = main.querySelector('meter')!
   const time = main.querySelector('#time')!,
     score = main.querySelector('#score')!,
