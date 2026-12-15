@@ -15,6 +15,11 @@ import { crossHalf, crossRoads, kerbCars, pavementRoad, type Kerb } from './scen
 type Pedestrians = ReturnType<typeof import('./visual/pedestrians').pedestrians>
 type Point = { x: number; z: number }
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
+/**
+ * Test probe: when set, every person() call reports its seed and how it was drawn (near batch, far figure,
+ * detailed block figure, or skipped next to the camera). Null in the game; no allocation.
+ */
+export const crowdProbe: { on: ((seed: number, how: 'near' | 'far' | 'detail' | 'eye') => void) | null } = { on: null }
 
 /** Batches and the person builder shared by the run and the cast preview (tools/cast.html). */
 export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T.Texture,faces?:T.Texture,tier="medium") {
@@ -46,7 +51,7 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
   function person(def: Obstacle, x: number, z: number, walk: number, lean: number, swing = 0, fall = 0, f = 1, reach = 0,
     distance = NaN, turn = 0, seed = 0) {
     const location=transform?.(x,-z)
-    if(camera&&location&&Math.hypot(location.x-camera.x,location.z-camera.z)<1.55)return
+    if(camera&&location&&Math.hypot(location.x-camera.x,location.z-camera.z)<1.55){crowdProbe.on?.(seed,'eye');return}
     const { id } = def
     // On pavement the opposite footway is 15.5 m across the traffic lanes.
     // Keep slots for the close pavement and joggers regardless of draw order.
@@ -75,6 +80,7 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
         clamp((near - Math.abs(-z-origin)) / 3))) {
         if (lean) for (let s = -1; s <= 1; s += 2)
           add(x + lean * 0.3, 2.15 + s * 0.069, z, 0.23, 0.065, 0.09, 0xffbf22, 'plain', -s * lean * 0.71)
+        crowdProbe.on?.(seed, 'near')
         return
       }
     }
@@ -90,7 +96,11 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     const angle = -lean * 0.24 - fall * 0.55
     const [coat, coatCell] = look.coat
     const at = (dz: number) => z + f * dz
-    if(Math.abs(-z-origin)>near){
+    // Medium and Max: an officer the full near batch refuses keeps the matched far figure (same uniform, height
+    // and build) instead of the block figure, so a van officer never changes his look on the way to his post.
+    const far = Math.abs(-z-origin)>near || (!!batch3d && police)
+    crowdProbe.on?.(seed, far ? 'far' : 'detail')
+    if(far){
       // Medium and Max: the height, build and skin of the near figure that takes over at the boundary
       // (grandmother 0.9, woman 0.95 of an officer's height).
       const k = photo ? (id === 'scarf' || id === 'beret' ? 0.9 : id === 'trench' || id === 'puffer' ? 0.95 : 1) : 1
@@ -339,6 +349,8 @@ export const kerbLimit = { medium: 10, max: 6 }
 const nearEye = 2.3
 /** Kerb cars are drawn from 6 m behind the runner to this far ahead. */
 export const kerbAhead = 70
+/** A van and its officers are drawn while the runner is within this many metres of the van (every tier). */
+export const vanReach = 95
 /** One shared animated cast for both street looks, batched by material: three draw calls for everyone. */
 export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Texture, cast?: T.Texture,faces?:T.Texture,tier="medium") {
   const { person, add, money, begin, end } = people(scene, photo, map, cast,faces,tier)
@@ -455,7 +467,9 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
     for (let j = 0; j < items.length; j++) {
       const item = items[j],
         dz = item.z - z
-      if (dz < -7 || dz > (item.vehicle ? 80 : reach)) continue
+      // Van officers are drawn as long as their van is (vanReach), not cut by their post's distance: their posts
+      // lie 8 to 43 m past the van, so the post rule (reach) hid the whole run-out on lite and medium.
+      if (dz < -7 || dz > (item.vehicle ? 80 : item.from ? vanReach : reach)) continue
       const w = width(route, item.z)
       if (item.flow || item.traffic !== undefined) continue // drawn above
       const { lane, lean, slide, age, open } = pose(item, tick)
@@ -487,8 +501,9 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
         const u = (tick - item.from.tick) / (item.enter - item.from.tick)
         const x0 = item.from.side * (ambush.side - 0.4),
           d0 = item.from.z - 1.6
-        person(item.obstacle, x0 + (lane * w - x0) * u, -(d0 + (item.z - d0) * u), time * 10, 0, 0, 0, -1,
-          u * Math.hypot(lane * w - x0, item.z - d0), Math.atan2(x0 - lane * w, item.z - d0), route.seed + item.z)
+        // Arguments in person() order: walk, lean, swing, fall, f, reach (none), distance run, heading, seed.
+        person(item.obstacle, x0 + (lane * w - x0) * u, -(d0 + (item.z - d0) * u), time * 10, 0, 0, 0, -1, 0,
+          u * Math.hypot(lane * w - x0, item.z - d0), Math.atan2(x0 - lane * w, item.z - d0), route.seed + Math.round(item.z * 100))
         continue
       }
       // The centre comes from pose, including its nine-tick transition. Distance
@@ -556,7 +571,7 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
             else car(x, -d, true, [0x8a2f2f, 0x2f4f7a, 0xbfbfbf][(k + r) % 3], r ? -1 : 1, -0.15)
           }
       const v = s.van
-      if (!v || Math.abs(v.z - z) > 95) continue
+      if (!v || Math.abs(v.z - z) > vanReach) continue
       if (fleet) {
         const state = vanState(v,tick)
         if (state) fleet.van(path(state.x,v.z),lift(v.z),v.side,state.door,state.x)
