@@ -43,7 +43,7 @@ Owner decisions: whether "comparable" should go further than B3 (B4 numbers abov
 
 ## Addendum: city-6 content (underground variants, stairs, van timing)
 
-City-6 is still a preview set, so its content may change. City-1 to city-5 are unchanged (digests in `game/tests/rules6.test.ts`), and city-6 now has its own digest (`61e64e85`), which changes only on purpose.
+City-6 was a preview set until PR #36 merged into `main`; it is released with that merge and frozen from then on (new rules go into a new set). City-1 to city-5 are unchanged (digests in `game/tests/rules6.test.ts`), and city-6 now has its own digest (`61e64e85`), which changes only on purpose.
 
 - **Weights and shares.** The city-3 weights plus `undergroundWeights` (arcade, underpass-turn and concourse 2 each; the underpass keeps 2), with crossing 4 instead of 2 (see adjacency). Over 2,000 seeds × 183 sections (`game/tests/city6.test.ts`): street 17.6 %, pavement 12.8 %, courtyard 12.8 %, park 12.8 %, crossing 11.2 %, turn 10.9 %, underpass 5.6 %, arcade 5.6 %, concourse 5.6 %, underpass-turn 5.1 %. So 21.9 % of sections are below the street (city-5: 13.6 %), and each new type comes about once every 18 sections, roughly 3 minutes.
 - **Adjacency (rules 6, `Route.mixed`).**

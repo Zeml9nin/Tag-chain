@@ -179,7 +179,12 @@ if (!process.argv.includes('--static-only')) {
       // forced GC straight after the run ended. Its reading jumped 0.15-0.6 MB on the same page (Blink heap while the
       // finished run is torn down and Web Audio notes are scheduled), so gate runs spread about 180-1,060 KB on the
       // same code. New method: let the page settle 1.5 s, force GC three times and keep the lowest reading, the same at
-      // run 5 and at run 50, so only memory that really stays is counted. A leak of 30 KB per run still fails it.
+      // warm-up run and at run 50, so only memory that really stays is counted.
+      // Warm-up run (changed on the owner's word; limit unchanged at 1 MB): old value run 5, new value run 10. Why:
+      // heap snapshots at runs 5, 10, 50 and 80 found no game object growing run after run; what grows between runs 5
+      // and 10 is the browser's own (script code compiled as runs repeat, capped performance timeline buffers; see
+      // docs/visual/report.md), which left the gate 36-50 KB of headroom on medium with no leak. Growth is now counted
+      // over 40 runs instead of 45: a leak of 26 KB per run or more fails it (was 23 KB; estimate).
       const settled = async () => {
         await page.waitForTimeout(1500)
         let low = Infinity
@@ -238,6 +243,7 @@ if (!process.argv.includes('--static-only')) {
       // Include decoded CPU and GPU copies, plus a conservative allowance for geometry, buffers and compositor.
       check(tier + ' estimated JS+GPU', live + 2 * (tier === 'lite' ? runtimeTextures : memory) + 32 * MB, ram * MB)
       let warm = 0
+      const warmup = 10
       for (let i = 1; i <= 50; i++) {
         await page.evaluate(() => {
           Object.assign(window.tagChain, { paused: false, timeScale: 100000 })
@@ -250,10 +256,10 @@ if (!process.argv.includes('--static-only')) {
             JSON.parse(localStorage.getItem('tag-chain.v3') || '[]').length === n,
           i,
         )
-        if (i === 5) warm = await settled()
+        if (i === warmup) warm = await settled()
       }
       const after = await settled()
-      console.log(tier, '50 runs bytes after GC (5,50)', warm, after)
+      console.log(tier, '50 runs bytes after GC (' + warmup + ',50)', warm, after)
       check(tier + ' retained growth after warmup', after - warm, MB)
       check(tier + ' residual canvases', await page.locator('canvas').count(), 0, 'count')
       await page.close()
