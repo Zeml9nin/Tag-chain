@@ -95,7 +95,7 @@ animation:swipe .9s ease-in-out infinite alternate}
 small:empty{display:none}
 #funds{position:relative;border-radius:6px}
 .pop{position:absolute;right:0;bottom:0;transform-origin:right bottom;font:italic 900 15px Arial,sans-serif;color:#7dff8e;text-shadow:0 2px #101f42;pointer-events:none;opacity:0}
-#near{position:absolute;top:27%;left:max(5%,env(safe-area-inset-left));padding:6px 11px;border-radius:10px;background:#101f42d0;color:#ffdc2f;
+#near{position:absolute;top:max(27%,calc(21% + 46px));left:max(5%,env(safe-area-inset-left));padding:6px 11px;border-radius:10px;background:#101f42d0;color:#ffdc2f;
 font:italic 900 clamp(14px,4.2vw,19px) Arial,sans-serif;opacity:0;transform-origin:left center;pointer-events:none}
 #near:empty{display:none}
 .best{display:block;font-size:13px;color:#d0ddff;margin-top:4px}
