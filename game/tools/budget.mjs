@@ -175,6 +175,17 @@ if (!process.argv.includes('--static-only')) {
         const m = await cdp.send('Runtime.getHeapUsage')
         return m.usedSize + m.embedderHeapUsedSize + m.backingStorageSize
       }
+      // Retained-growth sample (measurement method changed on the owner's word; limit unchanged). Old method: one
+      // forced GC straight after the run ended. Its reading jumped 0.15-0.6 MB on the same page (Blink heap while the
+      // finished run is torn down and Web Audio notes are scheduled), so gate runs spread about 180-1,060 KB on the
+      // same code. New method: let the page settle 1.5 s, force GC three times and keep the lowest reading, the same at
+      // run 5 and at run 50, so only memory that really stays is counted. A leak of 30 KB per run still fails it.
+      const settled = async () => {
+        await page.waitForTimeout(1500)
+        let low = Infinity
+        for (let k = 0; k < 3; k++) low = Math.min(low, await heap())
+        return low
+      }
       await page.evaluate(() => document.querySelector('#chaser').click())
       await page.waitForSelector('aside')
       await page.waitForFunction(() => window.tagChain.endurance !== null)
@@ -239,9 +250,9 @@ if (!process.argv.includes('--static-only')) {
             JSON.parse(localStorage.getItem('tag-chain.v3') || '[]').length === n,
           i,
         )
-        if (i === 5) warm = await heap()
+        if (i === 5) warm = await settled()
       }
-      const after = await heap()
+      const after = await settled()
       console.log(tier, '50 runs bytes after GC (5,50)', warm, after)
       check(tier + ' retained growth after warmup', after - warm, MB)
       check(tier + ' residual canvases', await page.locator('canvas').count(), 0, 'count')
