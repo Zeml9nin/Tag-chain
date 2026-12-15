@@ -20,7 +20,7 @@ Each finished run is saved as a recording and can be used as the opponent of a l
 - The small blue-yellow flag patch on the chaser's sleeve is intentional (owner decision, patch v1). It is not counted as insignia.
 
 ## Camera
-Both roles see a 1.6-second slow-motion orbit on near misses, help, payments and the result. Cooldown is five seconds between regular events. Reduced motion disables the effect.
+The runner sees a slow-motion orbit: a full turn in 4 seconds while the run plays at 15 % of its speed. It is rare: a near miss or a helper starts one at most every 90 seconds, a bribe at most every 20 seconds, and the end of the run always shows a shorter final turn (2.4 seconds). The chaser's camera does not orbit. Reduced motion disables the effect.
 
 ## Setting
 Streets of Ukrainian cities: Lviv (cobblestones, trams), Kyiv (chestnuts, Khreshchatyk),

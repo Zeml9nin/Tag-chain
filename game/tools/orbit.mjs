@@ -1,4 +1,6 @@
 // Playwright controls frame delivery only. The game chooses the trigger, angle and simulation rate.
+// Usage: node tools/orbit.mjs [outDir]. Only the runner's camera orbits (rules 5). Timings follow config.camera:
+// a full turn in 4 s of real time at 0.15 of the run's speed.
 import { createRequire } from 'node:module'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { preview } from 'vite'
@@ -6,10 +8,13 @@ import assert from 'node:assert/strict'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const server = await preview({ preview: { port: 4319, strictPort: true }, logLevel: 'warn' })
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
-const out = '../docs/v3'
+const out = process.argv[2] ?? '../docs/v3'
+// config.camera.duration in ms and config.camera.slow.
+const turn = 4000,
+  slow = 0.15
 mkdirSync(out, { recursive: true })
 try {
-  for (const role of ['runner', 'chaser']) {
+  for (const role of ['runner']) {
     const page = await browser.newPage({ viewport: { width: 390, height: 780 }, locale: 'uk-UA' })
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -42,10 +47,10 @@ try {
     // Invert smoothstep to land exactly on the three quarter-turns.
     let last = 0
     for (const ms of [
-      ...Array.from({ length: 48 }, (_, i) => ((i + 1) * 1600) / 48),
-      522.162915732,
-      1077.837084268,
-      1601,
+      ...Array.from({ length: 48 }, (_, i) => ((i + 1) * turn) / 48),
+      (522.162915732 * turn) / 1600,
+      (1077.837084268 * turn) / 1600,
+      turn + 1,
     ].sort((a, b) => a - b)) {
       const r = await frame(ms - last)
       last = ms
@@ -54,9 +59,10 @@ try {
         await save(Math.round(r.degrees))
     }
     assert(rows.some((r) => r.degrees === 360 && r.scale > 0.9))
-    assert(rows.some((r) => r.scale === 0.25))
+    assert(rows.some((r) => Math.abs(r.scale - slow) < 1e-9))
     assert(!rows.at(-1).active)
-    assert(rows.at(-1).tick - start.tick < 45)
+    // Run time spent in the turn: under a third of its real time (was under 45 ticks of a 1.6 s turn).
+    assert(rows.at(-1).tick - start.tick < (turn / 1000) * 60 * 0.3)
     assert.deepEqual(errors, [])
     const fields = Object.keys(rows[0])
     writeFileSync(

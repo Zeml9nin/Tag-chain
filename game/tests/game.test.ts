@@ -107,14 +107,18 @@ it('dodges only by lane and delivers near misses', () => {
   }
   expect(camera.active).toBe(true)
 })
-const triggers = [
-  (bus: Bus) => {
-    bus.emit('nearMiss', 'runner')
-    bus.emit('nearMiss', 'chaser')
-  },
-  (bus: Bus) => bus.emit('help', true),
-  (bus: Bus) => bus.emit('bribe', 1000),
-  (bus: Bus) => bus.emit('help', false),
+// Each trigger with the seconds that must pass since the last orbit started before it may start another.
+const triggers: [(bus: Bus) => void, number][] = [
+  [
+    (bus: Bus) => {
+      bus.emit('nearMiss', 'runner')
+      bus.emit('nearMiss', 'chaser')
+    },
+    c.camera.cooldown,
+  ],
+  [(bus: Bus) => bus.emit('help', true), c.camera.cooldown],
+  [(bus: Bus) => bus.emit('bribe', 1000), c.camera.major],
+  [(bus: Bus) => bus.emit('help', false), c.camera.cooldown],
 ]
 it('plays the final orbit for the runner even inside the event cooldown, never for the chaser', () => {
   for (const role of ['runner', 'chaser'] as const) {
@@ -124,14 +128,21 @@ it('plays the final orbit for the runner even inside the event cooldown, never f
     bus.emit('nearMiss', role === 'runner' ? 'chaser' : 'runner')
     expect(d.active).toBe(false)
     bus.emit('bribe', 1000)
-    d.update(2)
+    // The bribe's turn is over, the cooldowns are not.
+    d.update(c.camera.duration + 0.1)
+    expect(d.active).toBe(false)
     bus.emit('runEnded', 'runner')
     expect([d.active, off.active]).toEqual([role === 'runner', false])
+    // The final turn is shorter, so the result screen is not kept waiting.
+    d.update(c.camera.final / 2)
+    if (role === 'runner') expect(d.angle).toBeCloseTo(Math.PI)
+    d.update(c.camera.final / 2)
+    expect(d.active).toBe(false)
   }
 })
-it.each(triggers.map((trigger, i) => ({ trigger, i })))(
-  'orbit $i eases, cools down and respects settings',
-  ({ trigger }) => {
+it.each(triggers.map(([trigger, wait], i) => ({ trigger, wait, i })))(
+  'orbit $i is slow motion, eases, waits $wait s before the next one and respects settings',
+  ({ trigger, wait }) => {
     const bus = new Bus(),
       director = new CameraDirector(bus, 'runner', false)
     const reduced = new CameraDirector(bus, 'runner', true),
@@ -140,19 +151,48 @@ it.each(triggers.map((trigger, i) => ({ trigger, i })))(
     expect(director.active).toBe(true)
     expect(reduced.active).toBe(false)
     expect(chaser.active).toBe(false)
-    director.update(0.8)
-    expect(director.scale).toBe(0.25)
+    // Half way: the run plays at the slow share of its speed and the camera is half way round.
+    director.update(c.camera.duration / 2)
+    expect(director.scale).toBeCloseTo(c.camera.slow)
     expect(director.angle).toBeCloseTo(Math.PI)
-    director.update(0.79)
-    expect(director.angle).toBeCloseTo(2 * Math.PI)
-    director.update(3.4)
+    director.update(c.camera.duration / 2 - 0.01)
+    expect(director.angle).toBeCloseTo(2 * Math.PI, 1)
+    // Just before the wait is over the same event starts nothing; just after it does.
+    director.update(wait - c.camera.duration - 0.01)
     trigger(bus)
     expect(director.active).toBe(false)
-    director.update(0.02)
+    director.update(0.03)
     trigger(bus)
     expect(director.active).toBe(true)
   },
 )
+it('the orbit is rare and slow: a full turn takes seconds, regular events wait far longer than a bribe', () => {
+  // Owner's phone feedback: the turn was too often and too fast to read as slow motion.
+  expect(c.camera.duration).toBeGreaterThanOrEqual(3)
+  expect(c.camera.slow).toBeLessThanOrEqual(0.2)
+  expect(c.camera.cooldown).toBeGreaterThanOrEqual(60)
+  expect(c.camera.major).toBeLessThan(c.camera.cooldown)
+  const bus = new Bus(),
+    d = new CameraDirector(bus, 'runner', false)
+  bus.emit('nearMiss', 'runner')
+  let turns = 1
+  // A near miss every 2 s for 5 minutes: at most one turn per cooldown.
+  for (let t = 0; t < 300; t += 2) {
+    d.update(2)
+    const before = d.active
+    bus.emit('nearMiss', 'runner')
+    if (!before && d.active) turns++
+  }
+  expect(turns).toBeLessThanOrEqual(Math.ceil(300 / c.camera.cooldown) + 1)
+  // A bribe inside the regular cooldown still gets its turn once `major` seconds have passed.
+  const b = new CameraDirector(bus, 'runner', false)
+  bus.emit('help', true)
+  b.update(c.camera.major + 0.1)
+  bus.emit('nearMiss', 'runner')
+  expect(b.active).toBe(false)
+  bus.emit('bribe', 1000)
+  expect(b.active).toBe(true)
+})
 
 it('keeps earlier recordings eligible when two runners play before a chaser', async () => {
   const store = local()

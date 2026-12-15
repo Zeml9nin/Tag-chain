@@ -45,6 +45,7 @@ Decisions taken for the owner (delegated; each can be reversed in one small chan
 | Time of day | every run starts in the afternoon (seeded start minute 0 to 6); no weather picker; Lite gets no lamp pools; night brightness judged on the owner's phone | the run itself tells the time: night means minute 25 |
 | Thirty-minute tail | the bribe price keeps doubling; late stages pay more cash instead | the player already learnt the doubling |
 | Judge of the curve | bot numbers are the automatic check, the owner's phone runs are the acceptance | a bot of one skill varies less than a person |
+| Camera orbit (owner: too often, too fast) | a full turn in 4 s at 15 % run speed; near miss or helper at most every 90 s, bribe every 20 s, shorter final turn | rare and readable as slow motion; numbers in `config.camera`, to tune after the phone test |
 | Lite and Medium | Lite frozen (rule above); Medium decided after the soak | tier cost is in checking, not in code; Lite is the fallback for heat, weak phones and data saving |
 
 Rule: an item moves to "in progress" only when a branch or draft pull request exists for it.
