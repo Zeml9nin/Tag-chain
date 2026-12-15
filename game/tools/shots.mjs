@@ -13,6 +13,8 @@
 // 30 minute ending: the runner, driven by the debug autopilot with a large wallet for bribes, runs at a debug time
 // scale of 300 (then 20, then 1 for the last 5 s), stops, turns to look back (camera held behind him), and the
 // result screen.
+// With "light" as the third argument it captures every route type with the street lighting tiles (phone size,
+// runner after the heroes and traffic load): files <outDir>/<tier>-<type>[-view].jpg, calls and triangles printed.
 // With "load" as the third argument it captures the triangle load ladder (?lookdev&load=, see the block below).
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
@@ -26,7 +28,9 @@ const out = resolve(process.argv[2] ?? join(here, '../../docs/v3'))
 const tiers = (process.argv[3] ?? 'lite,medium,max').split(',')
 // street captures the live chase after the tile fade, with both heroes visible.
 const vehicles = process.argv[4] === 'vehicles'
-const street = vehicles || process.argv[4] === 'street'
+// light captures each route type's sun and shade on medium and max (see routeFeel).
+const light = process.argv[4] === 'light'
+const street = vehicles || light || process.argv[4] === 'street'
 const feel = process.argv[4] === 'feel'
 const polish = process.argv[4] === 'polish'
 const lookdev = process.argv[4] === 'lookdev'
@@ -310,6 +314,42 @@ async function routeFeel(tier, role) {
       },{distance,tick,angle})
       console.log(tier,name,await page.evaluate(()=>window.tagChain.stats.triangles))
       await page.screenshot({path:join(out,tier+'-'+name+'.jpg'),quality:92})
+    }
+    await page.close()
+    return
+  }
+  if (light) {
+    // Every route type in sun and shade, its section borders, and the underpass entry, middle and exit.
+    await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 120000 })
+    const first = {}
+    plan.types.slice(1, 200).forEach((name, i) => (first[name] ??= i + 1))
+    const at = (kind, l) => first[kind] * 108 + l
+    const views = [
+      ['street', at('street', 10)],
+      ['pavement', at('pavement', 20)],
+      ['crossing', plan.crossing ? plan.crossing.z - 6 : at('crossing', 3)],
+      ['crossing-seam', at('crossing', -6)],
+      ['turn-entry', at('turn', -6)],
+      ['turn-bend', at('turn', 48)],
+      ['turn-exit', at('turn', 100)],
+      ['courtyard', at('courtyard', 20)],
+      ['courtyard-gate', at('courtyard', 84)],
+      ['park', at('park', 26)],
+      ['park-seam', at('park', -6)],
+      ['underpass-entry', at('underpass', 3)],
+      ['underpass-middle', at('underpass', 50)],
+      ['underpass-exit', at('underpass', 92)],
+    ]
+    for (const [name, distance] of views) {
+      const stats = await page.evaluate(async (d) => {
+        const hook = window.tagChain
+        Object.assign(hook, { distance: d, angle: 0, tick: 20 })
+        for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame)
+        const { bakes, section, calls, triangles } = hook.stats
+        return { bakes, section, calls, triangles }
+      }, distance)
+      console.log(tier, name, Math.round(distance), JSON.stringify(stats))
+      await page.screenshot({ path: join(out, tier + '-' + name + '.jpg'), quality: 86 })
     }
     await page.close()
     return

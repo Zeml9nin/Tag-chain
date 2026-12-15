@@ -109,6 +109,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
   const shade = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   const specials = new Map<string, T.MeshBasicMaterial>()
   const props = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshLambertMaterial(), 900)
+  // Tunnel tubes stay bright when the tiles light the underpass (medium and max); lite draws them in paint.
+  const glow = lite ? paint : material()
   props.frustumCulled = false
   scene.add(props)
   const dummy = new T.Object3D(),
@@ -119,8 +121,11 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     tiles.attach(road, 'road')
     tiles.attach(pavement, 'paving')
     tiles.attach(wall, 'wall')
-    const shops = specials.get('shops')
-    if (shops) tiles.attach(shops, 'wall')
+    // Places other than the street (courtyard, park, underpass), kerbs and markings, lit boxes and walls.
+    tiles.attach(paint, 'place')
+    tiles.attach(shade, 'actor')
+    tiles.attach(props.material, 'actor')
+    for (const [detail, mat] of specials) tiles.attach(mat, detail === 'shops' ? 'wall' : 'place')
     key = ''
   }
   let key = ''
@@ -224,14 +229,16 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         place = places.get(kind),
         before = places.get(route.typeAt(s.index - 1).id)
       if (tiles) {
-        const origin = path(0, start)
-        tiles.section(s.index, kind, origin.x, origin.z, origin.yaw)
+        // A turn whose bend is in the current frame: the tile follows the arc.
+        const origin = path(0, start),
+          bent = s.turn && Math.abs(path(0, start + length).yaw - origin.yaw) > 0.1 ? s.turn : 0
+        tiles.section(s.index, kind, origin.x, origin.z, origin.yaw, bent)
       }
       const own = ['courtyard', 'park', 'underpass'].includes(kind)
       const detail = kind === 'pavement' ? 'shops' : own ? kind : ''
       if (detail && photo?.detail && !specials.has(detail)) {
         const mat = material()
-        if (detail === 'shops') tiles?.attach(mat, 'wall')
+        tiles?.attach(mat, detail === 'shops' ? 'wall' : 'place')
         specials.set(detail, mat)
         photo
           .detail(detail)
@@ -332,7 +339,10 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           }
           flat(sheet ?? shade, -w, w, d, e, top, sheet ? 0xb0b0b8 : 0x6a6c72, sheet ? cell(5) : undefined)
           // Tube lights: unlit bright strips under the ceiling.
-          if (j % 6 === 2) flat(paint, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
+          if (j % 6 === 2) {
+            flat(glow, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
+            tiles?.pool(0, d + 0.9, 3)
+          }
           // Lane edges on the tunnel floor.
           if (j % 6 === 2)
             for (const e2 of [-1, 1]) {
@@ -361,6 +371,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
                 box(e * x, 1.4, d, 0.3, 2.8, 0.3, 0x4a3a2c)
                 box(e * x, 3.9, d, 2.6, 2.4, 2.6, [0x3f6a34, 0x4f7a3a][r % 2])
               } else {
+                tiles?.canopy(e * x, d, 4.1, 1.4)
                 box(e * x, 1.6, d, 0.28, 3.2, 0.28, 0x4a3a2c)
                 box(e * x, 4.1, d, 2.8, 2.6, 2.8, [0x3f6a34, 0x4f7a3a, 0x5a8040][r % 3])
                 if (max) box(e * x, 5.6, d, 1.8, 1.4, 1.8, 0x5a8a44)
@@ -388,10 +399,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           flat(sheet ?? paint, e * carriageway, e * 8.5, start, start + length, 0.01, sheet ? 0xffffff : 0x7d9a5a, sheet ? cell(8) : undefined)
           for (let j = 0; j < length; j += 12) {
             const d = start + j
+            // Medium and max: one low block on the left opens the yard to the sun (a patch on the floor behind it).
+            const low = !lite && e < 0 && j === 48
+            tiles?.roof(e * 8.5, d, 12, low ? 4 : 16)
             if (sheet) {
               side(sheet, e * 8.5, d, d + 12, 0, 4, 0xffffff, cell(j % 24 === 0 ? 2 : 0))
-              for (let y = 4; y < 16; y += 4) side(sheet, e * 8.5, d, d + 12, y, y + 4, 0xffffff, cell(1))
-            } else {
+              if (!low) for (let y = 4; y < 16; y += 4) side(sheet, e * 8.5, d, d + 12, y, y + 4, 0xffffff, cell(1))
+            } else if (low) side(shade, e * 8.5, d, d + 12, 0, 4, 0xc8bba6)
+            else {
               side(shade, e * 8.5, d, d + 12, 0, 16, [0xd8cdb8, 0xc8bba6][(j / 12) % 2])
               for (let y = 1.4; y < 16; y += 4) side(paint, e * 8.48, d + 1.5, d + 10.5, y, y + 1.5, 0x5a6a7a)
             }
@@ -408,6 +423,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           [start + length - 0.5, true],
         ] as const) {
           // Building across the courtyard with an opening over the path: arch in, gate out.
+          tiles?.across(-8.5, 8.5, gate ? start + length : start, 16)
           for (const e of [-1, 1]) across(shade, e * 4.6, e * 8.5, d, 0, 16, 0xc8bba6)
           across(shade, -4.6, 4.6, d, 4.4, 16, 0xbfb29c)
           box(0, 4.2, d, 9.4, 0.5, 1, 0x8c7a66)
@@ -415,6 +431,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           if (gate) for (const e of [-1, 1]) box(e * 4.3, 1.1, d - 1.1, 0.06, 2.2, 2.2, 0x2a2c30)
           else for (const e of [-1, 1]) box(e * 4.45, 2.1, d, 0.5, 4.2, 1, 0x8c7a66)
         }
+        tiles?.canopy(-7.2, start + 54, 3.8, 1.2)
         box(-7.2, 1.6, start + 54, 0.3, 3.2, 0.3, 0x4a3a2c)
         box(-7.2, 3.8, start + 54, 2.4, 2.2, 2.4, 0x4f7a3a)
         continue
@@ -505,7 +522,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     rebuild,
     illuminate,
     dispose() {
-      for (const mat of [road, wall, paint, pavement, shade, ...specials.values()]) {
+      for (const mat of [road, wall, paint, glow, pavement, shade, ...specials.values()]) {
         mat.dispose()
         mat.map?.dispose()
       }
