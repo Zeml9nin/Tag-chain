@@ -78,39 +78,46 @@ it('metro runs: descent, station, one or two tunnels, ascent; only from a stage 
   let runs = 0,
     two = 0
   const firstStart: number[] = []
+  // Every condition is checked for every section of every seed; failures are collected and asserted once (an
+  // `expect` per check made the test pass the 5 s limit on a CI runner).
+  const bad: string[] = []
+  const check = (ok: unknown, what: string, seed: number, i: number) => {
+    if (!ok) bad.push(`${what} seed ${seed} section ${i}`)
+  }
   for (let seed = 0; seed < 300; seed++) {
     const r = new Route(seed, 'city-8')
     let first = -1
     for (let i = 1; i < 190; i++) {
       const [a, b] = [r.typeAt(i - 1), r.typeAt(i)]
       const run = r.metro(i)
-      expect(metro.has(b.id)).toBe(!!run)
+      check(metro.has(b.id) === !!run, 'metro type without a run or a run without a metro type', seed, i)
       if (run) {
         const want = run.k === 0 ? 'metro-down' : run.k === 1 ? 'station' : run.k === run.length - 1 ? 'metro-up' : 'metro-tunnel'
-        expect(b.id).toBe(want)
-        expect([4, 5]).toContain(run.length)
+        check(b.id === want, 'order inside the run', seed, i)
+        check(run.length === 4 || run.length === 5, 'run length', seed, i)
         if (run.k === 0) {
           runs++
           if (run.length === 5) two++
           if (first < 0) first = i
-          expect(stages8[stageIndex(stages8, i)].metro).toBeGreaterThan(0)
+          check(stages8[stageIndex(stages8, i)].metro! > 0, 'run in a stage without metro', seed, i)
           // The whole run is ahead of the street on both sides: nothing with stairs, no crossing, no other metro.
           for (const n of [r.typeAt(i - 1), r.typeAt(i + run.length)]) {
-            expect(n.metro).toBeFalsy()
-            expect(n.stairs || n.traffic).toBeFalsy()
+            check(!n.metro, 'metro next to a run', seed, i)
+            check(!(n.stairs || n.traffic), 'stairs or a crossing next to a run', seed, i)
           }
         }
-      } else expect(stages8[stageIndex(stages8, i)].types).toContain(b.id)
+      } else check(stages8[stageIndex(stages8, i)].types.includes(b.id), 'type outside its stage', seed, i)
       // Rules 6 adjacency still holds everywhere (the two escalators are never neighbours).
-      expect(b.id === a.id && !b.metro).toBe(false)
-      expect(a.bend && b.bend).toBeFalsy()
-      expect(a.stairs && (b.stairs || b.traffic)).toBeFalsy()
-      expect(a.traffic && b.stairs).toBeFalsy()
+      check(!(b.id === a.id && !b.metro), 'same type twice', seed, i)
+      check(!(a.bend && b.bend), 'two bends', seed, i)
+      check(!(a.stairs && (b.stairs || b.traffic)), 'stairs before stairs or a crossing', seed, i)
+      check(!(a.traffic && b.stairs), 'a crossing before stairs', seed, i)
       // A metro section's neighbours inside the run are metro sections at the lower level.
-      if (a.metro && b.metro) expect(tail(places.get(a.id))).toBe(head(places.get(b.id)))
+      if (a.metro && b.metro) check(tail(places.get(a.id)) === head(places.get(b.id)), 'level inside the run', seed, i)
     }
     if (first > 0) firstStart.push(first)
   }
+  expect(bad).toEqual([])
   // Each length about half the time; runs at most one per `gap` + 1 sections.
   expect(two / runs).toBeGreaterThan(0.4)
   expect(two / runs).toBeLessThan(0.6)
