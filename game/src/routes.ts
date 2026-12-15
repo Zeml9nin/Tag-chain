@@ -217,7 +217,7 @@ sets.register({
   pressure: pressure7,
 })
 /**
- * city-8 (not released, not current): city-7's data (weights, edge, pressure, stage table) plus rules 8, the metro run:
+ * city-8 (current, not released): city-7's data (weights, edge, pressure, stage table) plus rules 8, the metro run:
  * a descent, a station, one or two transfer tunnels and an ascent that stay at the lower level together. Reached for
  * the owner's playtest through `?debug&set=city-8` (see debug.ts).
  */
@@ -232,7 +232,7 @@ sets.register({
   pressure: pressure7,
 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
-export const current = 'city-7'
+export const current = 'city-8'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
 export const granny = {
   /** Never where the chaser can be within the first 10 s of a run. */

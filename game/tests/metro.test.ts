@@ -44,8 +44,8 @@ function types(set: string) {
 }
 const metro = new Set<string>(metroKinds)
 
-it('city-8 is city-7 plus rules 8 and the metro stage chance; city-7 stays current', () => {
-  expect(current).toBe('city-7')
+it('city-8 is city-7 plus rules 8 and the metro stage chance; new runs use city-8', () => {
+  expect(current).toBe('city-8')
   const [a, b] = [sets.get('city-7'), sets.get('city-8')]
   expect(b).toMatchObject({ rules: 8, weights: a.weights, edge: edge7, pressure: pressure7, ambush: a.ambush, granny: a.granny })
   expect(b.stages!.map(({ metro: _, ...s }) => s)).toEqual(stages7)
