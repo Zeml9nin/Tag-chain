@@ -101,6 +101,11 @@ export interface RouteSet {
    * the runner's last hit or bribe (from the run's start before the first), up to `cap` metres per second.
    */
   pressure?: { readonly rate: number; readonly cap: number }
+  /**
+   * Rules 8: the autopilot runner's miss rate by run minute, `[from minute, share of blocking rows]` ascending: the share
+   * of blocking rows a runner on autopilot runs into on purpose (`bot.ts` `mistake`). Absent: `config.autopilotMiss`.
+   */
+  pilot?: readonly (readonly [number, number])[]
 }
 /**
  * Rules 7: one stage of a run, from section `from` on (a runner at full speed passes about 6.1 sections a minute).
@@ -144,6 +149,18 @@ export const edge7: readonly (readonly [number, number])[] = [
 ]
 /** Rules 7 pressure of city-7 (see `RouteSet.pressure`). */
 export const pressure7 = { rate: 0.005, cap: 0.02 } as const
+/**
+ * Rules 8 autopilot runner of city-8 by run minute (docs/phase2/decision.md, step 5): few mistakes at the start, so a
+ * chaser has to earn the first touch, then more as the run goes on, so that the run ends with a catch.
+ */
+export const pilot8: readonly (readonly [number, number])[] = [
+  [0, 0.05],
+  [1, 0.1],
+  [2, 0.15],
+  [3, 0.2],
+  [4, 0.25],
+  [5, 0.35],
+]
 /** Sections with one row fewer at the start of every stage after the first. */
 export const calm = 2
 /** Stage number (0-based) of section i in a stage table. */
@@ -152,7 +169,7 @@ export function stageIndex(stages: readonly Stage[], i: number) {
   while (k + 1 < stages.length && i >= stages[k + 1].from) k++
   return k
 }
-/** Chaser speed over the runner's at a tick (rules 7). */
+/** Chaser speed over the runner's at a tick (rules 7); also the value of any `[from minute, value]` table at a tick. */
 export function edgeAt(edge: readonly (readonly [number, number])[], tick: number) {
   let e = 0
   for (const [minute, v] of edge) if (tick >= minute * 60 * c.hz) e = v
@@ -230,6 +247,7 @@ sets.register({
   stages: stages8,
   edge: edge7,
   pressure: pressure7,
+  pilot: pilot8,
 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-8'
@@ -538,6 +556,8 @@ export class Route {
   readonly edge?: readonly (readonly [number, number])[]
   /** Rules 7: pressure on an error-free runner, if the set has it. */
   readonly pressure?: { readonly rate: number; readonly cap: number }
+  /** Rules 8: the autopilot runner's miss rate by run minute, if the set has one. */
+  readonly pilot?: readonly (readonly [number, number])[]
   /** Make no future sections beyond the adjacent window. */
   constructor(
     readonly seed: number,
@@ -552,6 +572,7 @@ export class Route {
       this.edge = sets.get(set).edge
       this.pressure = sets.get(set).pressure
     }
+    if (this.rules >= 8) this.pilot = sets.get(set).pilot
     this.focus(0)
   }
   /** Adjacent pairs use disjoint groups so a change is guaranteed without storing history. */
