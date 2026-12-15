@@ -18,6 +18,7 @@ import type { Tier } from './look'
 import * as ui from './ui'
 import { cue, prepareMusic } from './audio/control'
 import { offline } from './offline'
+import { trial } from './trial'
 
 const store: RecordingStore = new LocalRecordingStore(localStorage)
 let busy = false
@@ -183,7 +184,10 @@ async function start(role: Role) {
     const author = load(recording),
       other = load(opponent)
     const designs = role === 'runner' ? { runner: author, chaser: other } : { runner: other, chaser: author }
-    const items = new Route(opponent.seed, opponent.setId ?? 'city-1')
+    // Debug set run (`?debug&set=city-8[&metro]`): the set and seed of the playtest; otherwise the opponent's.
+    const test = debug.on && debug.set ? trial(debug.set, opponent.seed, debug.stage, debug.metro) : null
+    if (test) debug.stage = test.stage
+    const items = new Route(test?.seed ?? opponent.seed, test?.set ?? opponent.setId ?? 'city-1')
     const accounts = role === 'runner' ? [recording, opponent] : [opponent, recording]
     const state = staged(items, initial(accounts[0].startWallet, accounts[1].startWallet))
     const view = await loadScreen(
@@ -219,8 +223,9 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   const recorded = reader(opponent)
   const accounts = role === 'runner' ? [recording, opponent] : [opponent, recording]
   const start0 = initial(accounts[0].startWallet, accounts[1].startWallet)
-  // Debug stage start (owner playtest): the opponent's recording does not fit a later start, so it plays on the autopilot.
-  const test = staged(items, start0) !== start0
+  // Debug stage start or set run (owner playtest): the opponent's recording does not fit a later start or another
+  // set, so it plays on the autopilot (and the run stores no recording and leaves the wallet, see below).
+  const test = staged(items, start0) !== start0 || (debug.on && !!debug.set && items.set === debug.set)
   const read = test
     ? (s: ReturnType<typeof initial>) => autopilot(s, opponent.role, items)
     : fresh
