@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { Route, length, sets, current, granny, carriageways } from '../src/routes'
+import { Route, length, sets, current, granny, carriageways, undergroundWeights } from '../src/routes'
 import { config as c } from '../src/config'
 import { pose, cars, entry, flow, type Item } from '../src/world'
 import { actor, advance, blocks, initial, step } from '../src/simulation'
@@ -52,9 +52,15 @@ it('released sets stay bit-identical: city-3, city-4 and city-5 routes and bot m
   expect(['city-3', 'city-4', 'city-5'].map(digest)).toEqual(['6508bcd4', '4ae3f6f2', '2369c157'])
 }, 60000)
 
+it('city-6 routes and bot matches are deterministic: digest of the preview content (underground variants, stairs, van timing)', () => {
+  // city-6 is not released yet: this digest changes only with a deliberate change of its content, never by accident.
+  expect(digest('city-6')).toBe('61e64e85')
+}, 60000)
+
 it('city-6 is the current set: city-5 law plus rules 6', () => {
   expect(current).toBe('city-6')
-  expect(sets.get('city-6')).toMatchObject({ rules: 6, ambush: 0.3, granny: 0.6, weights: sets.get('city-5').weights })
+  // The city-5 weights plus the three underground variants, crossing 4 (city-6 content step).
+  expect(sets.get('city-6')).toMatchObject({ rules: 6, ambush: 0.3, granny: 0.6, weights: { ...sets.get('city-5').weights, crossing: 4, ...undergroundWeights } })
   expect(sets.get('city-5')).toMatchObject({ rules: 5, granny: 0.34 })
 })
 

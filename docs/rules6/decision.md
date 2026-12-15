@@ -40,3 +40,43 @@ T3 and B3 in `city-6` (`game/src/routes.ts`, `game/src/world.ts` `flow`/`cars`/`
 Rejected: A, too few to notice; B1 and B2, still under half the runner's count; B4, catch share near half and the street fills with people; T0 and T1, metronomic; T2, never one from each side at once; letting the helper women strike the chaser, which needs timing from the actors' positions (simulation change).
 
 Owner decisions: whether "comparable" should go further than B3 (B4 numbers above); whether the runner should see people step aside instead of running through them (visual work, not done here).
+
+## Addendum: city-6 content (underground variants, stairs, van timing)
+
+City-6 is still a preview set, so its content may change. City-1 to city-5 are unchanged (digests in `game/tests/rules6.test.ts`), and city-6 now has its own digest (`61e64e85`), which changes only on purpose.
+
+- **Weights and shares.** The city-3 weights plus `undergroundWeights` (arcade, underpass-turn and concourse 2 each; the underpass keeps 2), with crossing 4 instead of 2 (see adjacency). Over 2,000 seeds × 183 sections (`game/tests/city6.test.ts`): street 17.6 %, pavement 12.8 %, courtyard 12.8 %, park 12.8 %, crossing 11.2 %, turn 10.9 %, underpass 5.6 %, arcade 5.6 %, concourse 5.6 %, underpass-turn 5.1 %. So 21.9 % of sections are below the street (city-5: 13.6 %), and each new type comes about once every 18 sections, roughly 3 minutes.
+- **Adjacency (rules 6, `Route.mixed`).**
+  - An odd section next to a bend draws no bend, so `turn` and `underpass-turn` never meet (`path.frame` shows one bend at a time).
+  - An odd section next to a type with stairs (`stairs` flag) draws no other type with stairs and no crossing (`traffic` flag). An odd section next to a crossing draws no type with stairs.
+  - Why two halls never meet: keeping neighbouring halls at the lower level without stairs between them is not cheap. It touches the ground and ceiling functions, all four stair builders, the tile light bake (daylight down each flight) and needs a ramp between the −3 m and −4.4 m floors. So two underground types never meet, and there is no capture of an underground-to-underground transition.
+  - Why no crossing next to stairs (budget, measured with `check:budget`, SwiftShader):
+    - Max, a crossing entered from an underpass: 105,868 and 108,072 scene triangles on base 74553b7 itself (two frames of seed 56), over the 100,000 limit. Eight fleet cars make 53,408 of that. This is a pre-existing case in city-4 to city-6 that the base's budget route did not sample.
+    - Lite, arcade into crossing: 17,128, over the 15,000 lite crossing limit.
+  - Without this rule the budget fails. With it, every type with stairs is entered from and left to each of street, pavement, turn, courtyard and park (the bent underpass: the four that are not bends).
+- **Stairs.** The stairs look the same in all four types, so on rules 6 they slow both roles the same way in all four: 0.55 of speed over 8 m at each end (`simulation.ts`). Up to rules 5 only the underpass slows (test). Balance (`node tools/balance.mjs --roles city-6`, 200 seeds, 6 % rows skipped; blocking rows runner / chaser, seconds lost per 1,000 m runner / chaser, caught within 300 s, median catch):
+
+  | Build | Blocking rows | Seconds lost | Caught | Median |
+  |---|---:|---:|---:|---:|
+  | Base | 35.1 / 23.3 | 0.23 / 0.10 s | 58 % | 68.3 s |
+  | New content, no slowdown in the new types | 35.6 / 23.4 | 0.21 / 0.10 s | 53.5 % | 66.9 s |
+  | Final (slowdown in all four) | 35.6 / 23.4 | 0.24 / 0.11 s | **65.5 %** | 68.3 s |
+
+  Stairs cost each role about 2.4 s per 1,000 m at 11 m/s (computed: 2.03 stair sections per km × 1.19 s), up from about 1.5 s before this step. The time is the same for both roles. But while the runner is on the stairs and the chaser is not yet, the gap shrinks to 0.55 of itself, so close chases end there more often. In a first draft without the crossing rule, a milder 0.75 for all four gave 55 % against 68 % for 0.55 (one run each, about ±3.5 points sampling noise).
+- **Van ambush (rules 6 only, `ambush6` in `routes.ts`).**
+  - Timing: the van rolls in at −5.2 s and stops at −4.2 s. The doors open at −3.2 s, 35.2 m ahead of a runner at full speed (was 50.6 m). Officers leave the van 0.25 s apart, run at 10 m/s, and take posts 6 m apart starting 6 m past the van.
+  - Warning: over 1,503 city-6 vans, the shortest time between an officer reaching his post and the runner's earliest arrival is 1.85 s (bound 1.5 s, test). The van caption still shows from the stop until 1 s after the doors open, and every later sidestep leans first.
+  - Captures in `city6/`: `<tier>-van-*-1-stopped` to `7-at-posts`.
+- **Cross cars on max (`crowd.ts`, all sets, drawing only).**
+  - Before: the eight-car cap (cross cars first, then kerb cars) put 53,408 fleet triangles into a crossing frame.
+  - Entering a crossing at nominal ticks took the max scene to 104,630 to 112,028 triangles in 7 of 8 frames on base 74553b7 itself (seed 56; from a turn, a street or an underpass). That is over the 100,000 limit. The base budget run passed only because its bot-run ticks were lighter; this step's route sampled a 104,484 frame and failed.
+  - Far cross cars (more than 12 m along the cross road) show only through the cross street's gap between the corner buildings. Pixel comparison of two capped frames: a build that drew far cars in the view angle first gave the same picture, and only the runner's stride differed. So nothing visibly pops.
+  - Now cross cars within 12 m of the path (every car that can collide) are always drawn. Far cross cars and kerb cars share six on max instead of eight. Medium and lite are unchanged.
+  - After: max scene 98,028 (`check:budget`, peak at a turn); max crossing 91,132.
+  - Test: at most six unless more are within 12 m, and all of those are drawn (918 of 2,240 crossing frames over 16 seeds are capped). Captures: `city6/max-crossing-cap-1`, `-2`.
+
+Owner decisions:
+- Is 65.5 % caught within 300 s acceptable? It is above the 50 % floor.
+- Crossing weight 4: crossings stay at 11.2 % against 13.7 % in city-5.
+- Should two underground types meet one day? That needs the level-floor work above.
+- The six-car cap also applies to city-4 and city-5 drawing on max. Their simulation is untouched.

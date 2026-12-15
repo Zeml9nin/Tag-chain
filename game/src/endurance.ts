@@ -31,11 +31,12 @@ export function endurance(view:ReturnType<typeof render>){
     }
   if (debug.on) {
     debug.preview = preview
-    // Calls and triangles of each underground variant at its entry, middle and exit (tools/budget.mjs).
+    // Calls and triangles of each underground variant at its entry, middle and exit (tools/budget.mjs), at the first
+    // section of each type in the run's own city-6 route (no override: the types are part of the set).
     debug.underground = () => {
       const run = initial(),
         samples = []
-      for (const [, i] of preview()) {
+      for (const [, i] of first()) {
         for (const l of [3, 30, 54, 80, 101]) {
           debug.distance = i * length + l
           view.frame(run, 'runner', 0, 0)
@@ -48,6 +49,19 @@ export function endurance(view:ReturnType<typeof render>){
       return samples
     }
   }
+}
+/** First section index of each underground variant in the current run's own route (from section 2 on). */
+function first(types: string[] = undergroundKinds) {
+  const route = debug.route
+  if (!route) return []
+  const out: [string, number][] = []
+  for (const type of types)
+    for (let i = 2; i < 2000; i++)
+      if (route.typeAt(i).id === type) {
+        out.push([type, i])
+        break
+      }
+  return out
 }
 /**
  * Capture-only override of the current run's route (debug.route): from section `from` - 1 on, each given type
