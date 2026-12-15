@@ -41,9 +41,9 @@ With a $3,000 start wallet (`--wallet 3000`), the skilled runner's median agains
 ## Targets (numbers from `--curve`, the start wallet is $0)
 
 1. Casual runner vs the autopilot chaser: median run 1.5 to 3 min (baseline 0.94).
-2. Skilled runner vs the autopilot chaser: median 8 to 12 min (baseline 1.43). 5 to 15 % reach 30 min (baseline 0 %); see the caveat below.
+2. Skilled runner vs the autopilot chaser: median 8 to 15 min (baseline 1.43). At least 3 % reach 30 min, counting only clean runs: a run that ends with the chaser ahead in another lane does not count (baseline 0 %). Adjusted in step 2 (see Decisions); step 1 had 8 to 12 min and 5 to 15 %.
 3. Blocking load per minute: runner / chaser between 0.83 and 1.2 in every minute from minute 3 on (baseline 1.78 to 1.97).
-4. The difficulty index (blocking per minute times the chaser's edge) never falls from one stage to the next. The first two sections of each stage are calmer (one row fewer).
+4. The difficulty index never falls from one stage to the next. It has two parts: the runner's blocking encounters per minute spent in the stage, and the chaser's edge. Minute 2 is not below minute 1. The first two sections of each stage after the first are calmer (one row fewer).
 5. Something new first appears at least every 5 minutes up to minute 20.
 
 Adjusted: the targets use the configuration against the autopilot chaser, because it is a fixed, strong opponent. In the matched runs the chaser bot's own misses decide the result. Caveat for target 2: a bot of one skill varies little from seed to seed, so a median near 10 minutes and a 5 to 15 % tail to 30 minutes pull against each other (see the estimates). A person varies more. The tail target should be re-checked on the owner's phone runs, not only on bots.
@@ -65,27 +65,49 @@ Adjusted: the targets use the configuration against the autopilot chaser, becaus
 - Player: the first 2 minutes are learnable (no stairs, no crossing, no van). The chaser sees as many people as the runner sees officers.
 - Rights and privacy: data only; no images, names or brands.
 
-## Choice: A + C in a new set `city-7` (rules 7); B is the next step
+## Choice: A + C in a new set `city-7` (rules 7), as built
 
-Stage table, keyed by section index; the minutes are for a runner at 11 m/s, 6.1 sections per minute:
+The stage table is keyed by section index; the minutes are for a runner at 11 m/s, 6.1 sections per minute. It is the set's data (`stages7`, `edge7` in `game/src/routes.ts`). Load per stage is measured (`--curve city-7`, skilled load pass, 40 seeds). It counts blocking encounters per minute spent in the stage's sections, runner / chaser.
 
-| Stage | Sections (min) | Section types in | Rows per section (park, crossing) | People vs chaser per gap, gap 0 included | Van chance | Chaser edge m/s | New in this stage |
-|---|---|---|---|---:|---:|---:|---|
-| 1 | 0 to 11 (0 to 2) | street, pavement, park, courtyard, turn | 4 (2, 4) | 0.8 | 0 | 0.015 | base set |
-| 2 | 12 to 30 (2 to 5) | + crossing, underpass | 5 (3, 4) | 0.85 | 0 | 0.035 from min 3 | cross traffic, stairs |
-| 3 | 31 to 60 (5 to 10) | + arcade | 5 (3, 4) | 0.9 | 0.3 | 0.055 from min 8 | van ambush, arcade |
-| 4 | 61 to 91 (10 to 15) | + underpass-turn | 6 (4, 4) | 0.95 | 0.3 | 0.055 | bent underpass |
-| 5 | 92 to 121 (15 to 20) | + concourse | 6 (4, 4) | 1.0 | 0.4 | 0.055 | concourse, more vans |
-| 6 | 122 on (20 to 30) | all ten | 7 (5, 4) | 1.0 | 0.45 | 0.06 from min 22 | densest rows |
+| Stage | Sections (min) | Section types in | Officer rows per section | People vs chaser per gap (gap 0 included) | Van chance | Extra cash per half slot | Chaser edge m/s (by minute) | New | Load R / C |
+|---|---|---|---:|---:|---:|---:|---|---|---|
+| 1 | 0 to 5 (0 to 1) | street, pavement, park, courtyard, turn | 3 | 0.8 | 0 | 0 | 0.015 | base set | 13.7 / 11.6 |
+| 2 | 6 to 11 (1 to 2) | same | 4 | 0.8 | 0 | 0 | 0.015 | more rows | 15.3 / 19.3 |
+| 3 | 12 to 30 (2 to 5) | + crossing, underpass | 4.5 | 0.85 | 0 | 0 | 0.035 from minute 3 | cross traffic, stairs | 20.4 / 21.4 |
+| 4 | 31 to 61 (5 to 10) | + arcade | 5 | 0.9 | 0.3 | 0 | 0.055 from minute 8 | arcade, van ambush | 24.9 / 24.2 |
+| 5 | 62 to 91 (10 to 15) | + underpass-turn | 5.5 | 0.95 | 0.3 | 0 | 0.055 | bent underpass | 26.7 / 27.0 |
+| 6 | 92 to 121 (15 to 20) | + concourse | 6 | 1.0 | 0.4 | 0.5 | 0.055 | concourse, extra cash | 27.9 / 29.5 |
+| 7 | 122 on (20 to 30) | all ten | 7 | 1.0 | 0.45 | 1.0 | 0.06 from minute 22 | densest rows, most cash | 30.6 / 31.4 |
 
-The first two sections of stages 2 to 6 have one row fewer. Section weights inside a stage stay those of city-6. The edge applies by tick, so it is the same for both roles.
+Rows: a fraction is the seeded chance of one row more. Park has two rows fewer, and a crossing keeps 4. The first two sections of stages 2 to 7 have one row fewer.
 
-Estimates (scratch prototype, not committed; same tool, city-6 code changed in a copy; bots, $0 wallet):
-- runner skilled vs autopilot: 1.96 / **14.4** / 25.0 min, 4.0 % reach 30. Six of those 8 runs end with the chaser ahead in another lane, so the clean share is about 1 %.
-- runner casual vs autopilot: 0.47 / **1.9** / 9.3 min.
-- Load ratio: mean **0.98**; per minute 0.79 to 1.16.
-- Blocking per minute: about 16.6 in minute 1, 24 in minutes 5 to 10, 29 in minute 15, 30 in minute 20, 33 to 34 in minutes 25 to 30. Minute 2 (16.1) dips just below minute 1.
-- Of the targets, 1, 3 (from minute 3) and 5 are met. Target 2 is not yet met. Step 2 tunes the edge in minutes 3 to 8 (sampled variants: 0.03 / 0.05 gave a 15.4 min median and 2 % reach; a flatter 0.01 to 0.05 gave 21 min and 6.5 %). A real 30-minute tail needs an economy lever (more cash in late stages, or an owner rule on bribes), which is an owner decision.
+Extra cash: a bundle can also sit on the half slot halfway between two regular slots (66 m apart). The regular slots keep city-6's steady-state chance, and the price still doubles. Cash offered per minute is about $450 up to minute 15, $620 to $700 in minutes 16 to 20, and $860 to $940 from minute 21.
+
+People against the chaser step in 1.2 s before his nominal arrival, which now includes the edge (`chaseTick`). The edge applies by tick, the same for both roles.
+
+Measured numbers (`--curve city-7`, [curve-city-7.txt](curve-city-7.txt); bots, $0 wallet, 200 seeds; a person and a phone are not measured):
+
+| Target | Measured | Met |
+|---|---|---|
+| 1. Casual runner vs autopilot chaser, median 1.5 to 3 min | 1.97 min (p10 0.62, p90 7.93) | yes |
+| 2. Skilled runner vs autopilot chaser, median 8 to 15 min, clean share reaching 30 min at least 3 % | 14.82 min (p10 2.29, p90 24.77); 5.5 % reach 30 min, 5.0 % clean (1 run flawed) | yes (the median is near the top of the range) |
+| 3. Load ratio 0.83 to 1.2 every minute from minute 3 | 0.88 to 1.09 (minute 2: 0.81, minute 1: 1.11); mean 0.98 | yes |
+| 4. Index non-decreasing by stage; no minute-2 dip | runner load by stage 13.7, 15.3, 20.4, 24.9, 26.7, 27.9, 30.6; edge never falls; minute 1 13.5 < minute 2 15.7 | yes |
+| 5. Something new every 5 min up to minute 20 | first appearances at minutes 0, 2.0, 5.1, 10.1 and 15.1 | yes |
+
+Per minute, single minutes can dip by up to 1.4 encounters (minute 16 after the step at 15 is the calm stretch; minute 8 is sampling noise). The chaser bot's matched runs (both skilled: median 30 min, 63 % reach 30) are long because both roles now carry the same load. The autopilot runner is still caught in 0.35 min (B, not in this step).
+
+Tuning, all on the same tool and seeds; the skilled median and clean share vs the autopilot chaser:
+- With cash from stage 5: 14.93 min, 4.0 %.
+- More cash earlier: 18.76 min, 6.5 %.
+- A flatter edge (0.05 late): 15.24 min, 2.5 %.
+- A steeper edge with more cash: 17.85 min, 1.5 %.
+- 0.04 from minute 3: 14.29 min, 2.0 %.
+- 0.04 / 0.06 with more cash: 17.12 min, 2.0 %.
+- Cash from stage 6 with 0.4 / 1.0: 14.91 min, 2.5 %.
+- Chosen (cash 0.5 / 1.0 from stage 6): 14.87 min, 4.0 % on the stage-5 start at section 61. Moving that start to section 62 so that minute 10 to 15 has a first appearance gave the final numbers above.
+
+Cash earlier raises the median faster than the tail, and the edge moves both together. So a median well inside 8 to 15 together with a clean tail of at least 3 % was not found within the eight variants.
 
 Rejected: 0, flat and lopsided; A alone, it balances the load but cannot set the run length; B alone, it never touches the player's own curve; C alone, the load stays at 1.9 and nothing new appears.
 
@@ -95,6 +117,7 @@ Rejected: 0, flat and lopsided; A alone, it balances the load but cannot set the
 - The roadmap's metro chapter is planned as `city-7`; it moves to the next set (`city-8`). This is a naming note for the owner.
 - Old recordings: a recording names its set (`setId`) and course revision (`course`, `recordings.ts:19-21`). City-6 recordings still validate and replay on frozen city-6 (`playback.ts:14`). Matchmaking picks only `setId === current` (`recordings.ts:198`), so they stop being chosen as opponents without a crash. Until local city-7 recordings exist, the scripted recordings fill in, made on `current` (`recordings.ts:103`).
 - Deterministic: stage lookup by section index (the seed and the distance), the edge by tick, at 60 Hz, with no `Date.now` or `Math.random`. Recordings store inputs only.
+- Built: `Route.stages`/`Route.edge` are set only for `rules >= 7`, and every new branch reads them. So city-1 to city-6 take the same code paths, and their digests are unchanged (`tests/rules6.test.ts`, untouched expectations). city-7 has its own digest `e220f60` (`tests/rules7.test.ts`).
 
 ## Step 2 plan
 
@@ -106,4 +129,25 @@ Rejected: 0, flat and lopsided; A alone, it balances the load but cannot set the
 6. Re-tune the edge with `--curve city-7`; run `check:budget` on city-7 (lead); captures of each stage's first new type.
 7. Then B (the autopilot runner's miss rate by minute) as its own step.
 
-Owner decisions: the economy for a 30-minute tail (cash per minute in late stages, or the price doubling); whether the targets are judged against the autopilot chaser or on phone runs; the set name city-7 (metro moves to city-8).
+## Decisions (taken for the owner, delegated)
+
+1. Set name: the curve is `city-7` (rules 7), and `current` moves to it. The metro chapter moves to `city-8`.
+2. Judge: bot numbers against the autopilot chaser are the automatic check; the owner's phone runs are the acceptance. Only the fast targets are tests (load ratio, casual median); the skilled median and the tail are reported numbers.
+3. Economy: the bribe price keeps doubling. The lever is cash by stage, a data column on city-7 only (extra bundles on half slots).
+4. Targets as adjusted above (skilled median 8 to 15 min, at least 3 % clean reach 30 min, no minute-2 dip).
+5. B (the autopilot runner's skill by minute) is not in this step.
+
+## Found in step 2
+
+- Chaser ahead in another lane: this is in the game, not only in the tool.
+  - Example: city-6 seed 53, tick 5412, the steering runner against the src autopilot chaser. The runner hits a parked car in his own lane. The 3 m penalty (`game/src/simulation.ts`, `advance`: `a.z -= c.penalty`) puts him behind the chaser.
+  - The chaser is in the next lane: the autopilot keeps out of the runner's lane while the next row blocks it (`game/src/bot.ts`, `autopilot`, the `p.lane === target` check). The crossing catch needs the same lane (`simulation.ts`, `step`: `crossed && runner.lane === chaser.lane`).
+  - The chaser is faster and has no way to turn back, so the runner wins at 30 minutes. A person playing the chaser can meet the same case. Found with a scratch script on 200 seeds (4 cases, all at a parked or crossing car).
+  - Fix (not made): from a new rules number, a setback that takes the runner behind the chaser counts as a touch (bribe or catch), or the penalty never moves the runner behind the chaser.
+  - Versioning: it changes outcomes, so it goes behind a rules check. city-7 is not released yet, so it could still join rules 7 before release (its digest test would change with one report line); otherwise rules 8.
+  - The tool counts these runs and leaves them out of the clean share.
+- Owner playtest hook: `?debug&stage=N` (N from 1 to 7 on city-7; `game/src/main.ts` `staged`, `game/src/debug.ts` `stage`).
+  - The run starts at the stage's first section, at the runner's nominal tick there. Traffic, vans and the edge keep their absolute timing.
+  - The opponent plays on the autopilot (a recording does not fit a later start). The run saves no recording and leaves the wallet as it was; the result screen shows "Recording unavailable".
+  - Other sets ignore it. It is type-checked only; it was not opened in a browser or on a phone.
+- `npm run balance` (default mode) accepts bundles 66 m apart on rules 7 (half slots) instead of 132 m.

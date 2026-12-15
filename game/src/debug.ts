@@ -24,6 +24,17 @@ export const debug = {
   /** Shader programs and textures on the GPU when the loading screen ended (render.ts `steps`). */
   warm: null as null | { programs: number; textures: number },
   paused: false,
+  /**
+   * Owner playtest (`?debug&stage=N`, rules 7 sets only): the run starts at the first section of stage N (1-based)
+   * at that section's nominal tick, the opponent plays on the autopilot, and the run stores no recording and leaves
+   * the wallet as it was.
+   */
+  stage: (() => {
+    if (typeof location === 'undefined') return null
+    const q = new URLSearchParams(location.search)
+    const n = Number(q.get('stage'))
+    return q.has('debug') && Number.isInteger(n) && n >= 1 ? n : null
+  })(),
   /** The local role plays itself (runner: the attentive bot, chaser: the autopilot); actions are recorded as inputs. */
   auto: false,
   timeScale: 1,

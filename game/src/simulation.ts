@@ -1,5 +1,5 @@
 import { config as c, capTicks } from './config'
-import { Route } from './routes'
+import { Route, edgeAt } from './routes'
 import { generate, pose, type Item } from './world'
 import type { Action, Events, Role } from './types'
 /** Course encounters shared by both roles. */
@@ -50,6 +50,8 @@ export function advance(a: Actor, role: Role, actions: Action[], items: Item[] |
   const road = items instanceof Route
   const target = road ? items.ahead(a.z, a.lastZ) : undefined
   let speed = (road && role === 'chaser' ? c.route.chaseSpeed : c.speed[role])
+  // Rules 7: the chaser's edge over the runner grows by run minute (set data, `edgeAt`).
+  if (road && role === 'chaser' && items.rules >= 7 && items.edge) speed = c.speed.runner + edgeAt(items.edge, tick)
   if (road) {
     const i = Math.max(0, Math.floor(a.z / c.route.length))
     const type = items.typeAt(i)

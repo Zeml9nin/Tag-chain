@@ -118,7 +118,8 @@ try {
         throw Error('boundary ' + seed)
       for (const row of s.items) {
         if (row.obstacle.kind === 'cash') {
-          if (row.z - last < 132) throw Error('cash spacing')
+          // Rules 7 adds bundles on half slots (66 m after a regular slot).
+          if (row.z - last < (route.rules >= 7 ? 66 : 132)) throw Error('cash spacing')
           last = row.z
           if (row.z <= c.lead + 40 * 11) cash += c.bundle
         }
@@ -262,7 +263,7 @@ async function roleBalance(vite, set) {
  *   bribe price reached, run length.
  */
 async function runCurve(vite, set) {
-  const { Route, length, sample } = await vite.ssrLoadModule('/src/routes.ts')
+  const { Route, length, sample, edgeAt } = await vite.ssrLoadModule('/src/routes.ts')
   const { initial, step, blocks } = await vite.ssrLoadModule('/src/simulation.ts')
   const { steer, autopilot } = await vite.ssrLoadModule('/src/bot.ts')
   const { pose } = await vite.ssrLoadModule('/src/world.ts')
@@ -304,6 +305,9 @@ async function runCurve(vite, set) {
     const zero = () => Array.from({ length: minutes }, () => Object.fromEntries([...kinds, 'stairs', 'hits', 'lanes'].map((k) => [k, 0])))
     const acc = { runner: zero(), chaser: zero(), offered: new Array(minutes).fill(0), collected: new Array(minutes).fill(0) }
     const bands = Array.from({ length: Math.ceil(minutes / 5) }, () => ({}))
+    // Rules 7: blocking met and ticks spent per stage of the section (by role).
+    const nStages = new Route(0, set).stages?.length ?? 0
+    acc.stage = { runner: { ticks: new Array(nStages).fill(0), met: new Array(nStages).fill(0) }, chaser: { ticks: new Array(nStages).fill(0), met: new Array(nStages).fill(0) } }
     for (let seed = 0; seed < loadSeeds; seed++) {
       const route = new Route(seed, set)
       const skip = skipper(route, seed, miss)
@@ -316,6 +320,8 @@ async function runCurve(vite, set) {
           inputs[role] = skip(s[role], role) ? [] : steer(s[role], role, route, s.tick + 1)
           acc[role][m].lanes += inputs[role].length
           if (onStairs(route, s[role].z)) acc[role][m].stairs += (1 - stairsFactor) / c.hz
+          const at = route.stageAt?.(Math.max(0, Math.floor(s[role].z / length)))
+          if (at) acc.stage[role].ticks[at.k]++
         }
         if (skill === 'skilled') {
           const id = route.typeAt(Math.max(0, Math.floor(s.runner.z / length))).id
@@ -337,6 +343,8 @@ async function runCurve(vite, set) {
           const p = pose(item, s.tick)
           if (p.open || Math.abs(p.lane) > 1) continue
           acc[role][m][kindOf(item)]++
+          const at = route.stageAt?.(Math.max(0, Math.floor(item.z / length)))
+          if (at) acc.stage[role].met[at.k]++
         }
         acc.collected[m] += s.runner.wallet - got
         got = s.runner.wallet
@@ -400,7 +408,7 @@ async function runCurve(vite, set) {
       alive,
       price: price.map((l) => (l.length ? l.sort((a, b) => a - b)[l.length >> 1] : null)),
       bribes,
-      summary: { p10: q(0.1), median: q(0.5), p90: q(0.9), reach30: +(full / runSeeds).toFixed(3), passed30 },
+      summary: { p10: q(0.1), median: q(0.5), p90: q(0.9), reach30: +(full / runSeeds).toFixed(3), clean30: +((full - passed30) / runSeeds).toFixed(3), passed30 },
     }
   }
 
@@ -431,11 +439,26 @@ async function runCurve(vite, set) {
   }
   console.log('\nSection mix of the runner by 5-minute band (share of ticks, skilled load pass)')
   const types = [...new Set(mixBands.skilled.flatMap((b) => Object.keys(b)))]
-  console.log('band   | ' + types.map((t) => pad(t.slice(0, 9), 9)).join(' '))
+  console.log('band   | ' + types.map((t) => pad(t, 14)).join(' '))
   mixBands.skilled.forEach((b, i) => {
     const total = Object.values(b).reduce((a, v) => a + v, 0)
-    console.log(`${pad(i * 5 + 1, 2)}-${String(i * 5 + 5).padEnd(3)} | ` + types.map((t) => pad((((b[t] ?? 0) / total) * 100).toFixed(1) + '%', 9)).join(' '))
+    console.log(`${pad(i * 5 + 1, 2)}-${String(i * 5 + 5).padEnd(3)} | ` + types.map((t) => pad((((b[t] ?? 0) / total) * 100).toFixed(1) + '%', 14)).join(' '))
   })
+  const route0 = new Route(0, set)
+  if (route0.stages) {
+    console.log('\nStages (skilled load pass): blocking met per minute spent in the stage\'s sections, chaser edge at the stage\'s start minute')
+    console.log('stage | sections | runner | chaser | ratio | edge m/s')
+    route0.stages.forEach((st, k) => {
+      const rate = (role) => {
+        const a = load.skilled.stage[role]
+        return a.ticks[k] ? (a.met[k] * perMin) / a.ticks[k] : 0
+      }
+      const r = rate('runner'),
+        ch = rate('chaser')
+      const startMin = st.from / ((c.speed.runner * 60) / length)
+      console.log(`${pad(k + 1, 5)} | ${pad(st.from + '+', 8)} | ${pad(r.toFixed(1))} | ${pad(ch.toFixed(1))} | ${pad((r / ch).toFixed(2))} | ${pad(edgeAt(route0.edge, Math.round(startMin * perMin)))}`)
+    })
+  }
   const names = Object.keys(configs)
   console.log(`\nSurvival: share of ${runSeeds} runs still running at the end of each minute (runner free); price = median bribe price among them`)
   console.log('min | ' + names.map((n) => pad(n, 27)).join(' '))
@@ -451,10 +474,10 @@ async function runCurve(vite, set) {
     )
   console.log('\nRun length in minutes (p10 / median / p90) and share reaching 30 minutes')
   for (const n of names) {
-    const { p10, median, p90, reach30, passed30 } = survival[n].summary
+    const { p10, median, p90, reach30, clean30, passed30 } = survival[n].summary
     console.log(
-      `${n.padEnd(28)} ${pad(p10)} / ${pad(median)} / ${pad(p90)}   reach 30: ${(reach30 * 100).toFixed(1)} %` +
-        (passed30 ? ` (${passed30} of them with the chaser ahead in another lane)` : ''),
+      `${n.padEnd(28)} ${pad(p10)} / ${pad(median)} / ${pad(p90)}   reach 30: ${(reach30 * 100).toFixed(1)} %, clean ${(clean30 * 100).toFixed(1)} %` +
+        (passed30 ? ` (${passed30} runs end with the chaser ahead in another lane)` : ''),
     )
   }
   console.log(`\n(${((performance.now() - t0) / 1000).toFixed(0)} s)`)
