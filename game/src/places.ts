@@ -60,9 +60,10 @@ places.register({
   ceiling: 0,
   sky: 0.35,
   light: 0.84,
-  fog: [0.85, 0.9],
+  // Lighter than the street's at the near end (the yard reads clear to the gate), closed at the far end by the gate house.
+  fog: [1.1, 1.05],
   tint: 0xd9c6ae,
-  mix: 0.2,
+  mix: 0.12,
   eye: 2.9, walk: [7.3, 7.3],
 })
 places.register({
