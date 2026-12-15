@@ -23,6 +23,11 @@ export interface SegmentType {
    * stairwell and a full cross road in one view exceed the max scene and lite crossing triangle budgets.
    */
   traffic?: boolean
+  /**
+   * Rules 8: a section of a metro run (descent, station, transfer tunnel, ascent). Never drawn on its own: a metro run
+   * is placed as a unit (`Route.metro`), and only its first and last sections (the escalators) carry `stairs`.
+   */
+  metro?: boolean
 }
 /** Frozen v3 definitions. New sets can share unchanged definitions. */
 export const segments = new Registry<SegmentType>()
@@ -49,6 +54,24 @@ segments.register({ id: 'underpass', group: 0, width: 1.8, surface: 0x2a2a32, cr
 segments.register({ id: 'arcade', group: 1, width: 1.9, surface: 0x3a3a40, crowd: 2, cash: 1.4, cars: false, bend: false, stairs: true })
 segments.register({ id: 'underpass-turn', group: 1, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: true, stairs: true })
 segments.register({ id: 'concourse', group: 0, width: 2.2, surface: 0x34343a, crowd: 2, cash: 1.3, cars: false, bend: false, stairs: true })
+/**
+ * Rules 8 metro run (city-8): a long escalator down, a station hall with platform edges and tracks, one or two transfer
+ * tunnels, and a long escalator up. The escalators carry `stairs` (same slowdown as stairs, 0.55 over 8 m at each end,
+ * simulation unchanged). People, officers and cash by analogy: escalators and tunnel as the underpass, station as the
+ * concourse. No cars.
+ */
+segments.register({ id: 'metro-down', group: 0, width: 2.2, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: false, stairs: true, metro: true })
+segments.register({ id: 'station', group: 0, width: 2.2, surface: 0x34343a, crowd: 2, cash: 1.3, cars: false, bend: false, metro: true })
+segments.register({ id: 'metro-tunnel', group: 0, width: 1.8, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: false, metro: true })
+segments.register({ id: 'metro-up', group: 0, width: 2.2, surface: 0x2a2a32, crowd: 1, cash: 1.5, cars: false, bend: false, stairs: true, metro: true })
+/** Section types of a metro run, in order: descent, station, tunnel (one or two), ascent. */
+export const metroKinds = ['metro-down', 'station', 'metro-tunnel', 'metro-up'] as const
+/**
+ * Rules 8 metro run placement. A section is a candidate start with the stage's `metro` chance (seeded, salt `salt`);
+ * it starts a run if no other candidate lies in the `gap` sections before it (random access, no history, as vans).
+ * A run has `tunnels` transfer tunnels: one, or two with chance `two`.
+ */
+export const metroLaw = { gap: 16, two: 0.5, salt: 811, first: 2 }
 /** Weights of the underground variants in city-6 (same weight as the underpass in city-3..6). */
 export const undergroundWeights: Readonly<Record<string, number>> = { arcade: 2, 'underpass-turn': 2, concourse: 2 }
 /** A released set of segment weights and generation law. */
@@ -93,6 +116,8 @@ export interface Stage {
   granny: number
   ambush: number
   cash: number
+  /** Rules 8: chance that a section starts a metro run (see `metroLaw`); absent or 0: no metro in this stage. */
+  metro?: number
 }
 const base7 = ['street', 'pavement', 'park', 'courtyard', 'turn']
 /** Rules 7 stage table of city-7 (docs/phase2/decision.md). Frozen with the set once released. */
@@ -105,6 +130,11 @@ export const stages7: readonly Stage[] = [
   { from: 92, types: [...base7, 'crossing', 'underpass', 'arcade', 'underpass-turn', 'concourse'], rows: 6, granny: 1, ambush: 0.4, cash: 0.5 },
   { from: 122, types: [...base7, 'crossing', 'underpass', 'arcade', 'underpass-turn', 'concourse'], rows: 7, granny: 1, ambush: 0.45, cash: 1 },
 ]
+/**
+ * Rules 8 stage table of city-8: city-7's stages, plus metro runs from the third stage on (section 12, about 2 minutes
+ * in at full speed), so the first one comes at a median of 2.6 minutes and by minute 5 in 95 % of runs (2,000 seeds) (docs/metro/decision.md, tests/metro.test.ts).
+ */
+export const stages8: readonly Stage[] = stages7.map((s, k) => ({ ...s, metro: k >= 2 ? 0.15 : 0 }))
 /** Rules 7 chaser edge of city-7 by run minute. */
 export const edge7: readonly (readonly [number, number])[] = [
   [0, 0.015],
@@ -183,6 +213,21 @@ sets.register({
   ambush: 0.3,
   granny: 0.6,
   stages: stages7,
+  edge: edge7,
+  pressure: pressure7,
+})
+/**
+ * city-8 (not released, not current): city-7's data (weights, edge, pressure, stage table) plus rules 8, the metro run:
+ * a descent, a station, one or two transfer tunnels and an ascent that stay at the lower level together. Reached for
+ * the owner's playtest through `?debug&set=city-8` (see debug.ts).
+ */
+sets.register({
+  id: 'city-8',
+  weights: { ...c.route.weights3, crossing: 4, ...undergroundWeights },
+  rules: 8,
+  ambush: 0.3,
+  granny: 0.6,
+  stages: stages8,
   edge: edge7,
   pressure: pressure7,
 })
@@ -529,6 +574,10 @@ export class Route {
    * crossing; one next to a crossing draws no type with stairs (triangle budgets, see `SegmentType.traffic`).
    */
   private mixed(i: number) {
+    // Rules 8: a metro run is placed as a unit; a section beside one draws as if beside a type with stairs.
+    const m = this.rules >= 8 ? (j: number) => this.metroType(j) : () => undefined
+    const own = m(i)
+    if (own) return own
     const last = Math.floor((c.lead + c.speed.runner * 60 * c.maxMinutes) / length)
     const draw = (j: number, a?: SegmentType, b?: SegmentType) => {
       const bend = this.rules >= 6 && (a?.bend || b?.bend),
@@ -549,8 +598,34 @@ export class Route {
       let n = sample(this.seed, j) * candidates.reduce((a, [, w]) => a + w, 0)
       return segments.get(candidates.find(([, w]) => (n -= w) < 0)![0])
     }
-    const even = (j: number) => (j <= 0 ? segments.get('street') : draw(j))
+    const even = (j: number) => (j <= 0 ? segments.get('street') : (m(j) ?? (this.rules >= 8 ? draw(j, m(j - 1), m(j + 1)) : draw(j))))
     return i % 2 === 0 ? even(i) : draw(i, even(i - 1), even(i + 1))
+  }
+  /** Rules 8: whether section s is a seeded candidate start of a metro run (stage chance). */
+  private metroCandidate(s: number) {
+    if (!this.stages || s < metroLaw.first) return false
+    const chance = this.stages[stageIndex(this.stages, s)].metro ?? 0
+    return chance > 0 && sample(this.seed, s, metroLaw.salt) < chance
+  }
+  /**
+   * Rules 8: the metro run that covers section i, if any: its first section, i's place in it and its length
+   * (descent, station, one or two tunnels, ascent). From the seed alone, like the van.
+   */
+  metro(i: number): { start: number; k: number; length: number } | undefined {
+    if (this.rules < 8) return
+    for (let s = i; s > i - 5 && s >= metroLaw.first; s--) {
+      if (!this.metroCandidate(s)) continue
+      let alone = true
+      for (let j = s - metroLaw.gap; j < s; j++) if (this.metroCandidate(j)) alone = false
+      if (!alone) continue
+      const n = 4 + (sample(this.seed, s, metroLaw.salt + 1) < metroLaw.two ? 1 : 0)
+      if (i - s < n) return { start: s, k: i - s, length: n }
+    }
+  }
+  private metroType(i: number) {
+    const run = this.metro(i)
+    if (!run) return
+    return segments.get(run.k === 0 ? 'metro-down' : run.k === 1 ? 'station' : run.k === run.length - 1 ? 'metro-up' : 'metro-tunnel')
   }
   /** Section that may draw a van: a turn or crossing past the first sections, with a seeded roll. */
   private candidate(i: number) {

@@ -4,7 +4,7 @@ import { flat as character } from './skins/people'
 import { Route, length } from './routes'
 import { frame as pathFrame, width } from './path'
 import { scenery } from './scenery'
-import { ceilingAt, ground, placeAt } from './places'
+import { ceilingAt, ground, head, placeAt, places, tail } from './places'
 import { config } from './config'
 import { options, pixelCap } from './tier'
 import { lookBack } from './skins/poses'
@@ -165,7 +165,14 @@ export function render(
     day.sun.value.copy(look.sun)
     day.lamp.value.copy(warm).multiplyScalar(look.lamp)
     day.env.value.setRGB(Math.pow(look.fill.r, 0.6), Math.pow(look.fill.g, 0.6), Math.pow(look.fill.b, 0.6)).lerp(white, 1 - sky)
-    for (let i = 0; i < skies.length; i++) skies[i].color.copy(look.sky)
+    // A closed metro hall (station, transfer tunnel; rules 8) never shows the sky, but its long straight view runs past
+    // the camera's far plane: there the sky dome and the lite page background take the hall's dark tint instead.
+    const here = places.get(route.typeAt(Math.max(0, Math.floor(z / length))).id)
+    const closed = tick !== null && !!here.ends && head(here) === tail(here)
+    for (let i = 0; i < skies.length; i++) {
+      if (closed) skies[i].color.setHex(here.tint)
+      else skies[i].color.copy(look.sky)
+    }
     if (fog && scene.fog instanceof T.Fog) {
       scene.fog.far = fog.far * place.fog[1] * (1 + (look.far - 1) * sky)
       scene.fog.near = Math.min(fog.near * place.fog[0], scene.fog.far * 0.5)
@@ -179,7 +186,7 @@ export function render(
       open.add(tint.copy(warm).multiplyScalar(look.lamp * 0.2))
       city.tint(tint.setRGB(1, 1, 1).lerp(open, sky))
       const l = look.sky.r * 0.2126 + look.sky.g * 0.7152 + look.sky.b * 0.0722
-      renderer.setClearColor(scene.fog ? scene.fog.color : look.sky, Math.min(0.92, Math.max(0, 1 - l)))
+      renderer.setClearColor(scene.fog ? scene.fog.color : look.sky, closed ? 1 : Math.min(0.92, Math.max(0, 1 - l)))
     }
     return place
   }

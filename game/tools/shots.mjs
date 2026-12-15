@@ -46,6 +46,11 @@
 // given; lite is one row), and on medium and max also overcast and haze at minute 10, an underpass exit at dusk and a
 // crossing with traffic at night. Files <outDir>/<tier>-<name>.jpg; prints calls, triangles, live textures, shader
 // programs and the mean luma (0..255) of the lower half of each capture (the road). Uses debug.minute/weather.
+// With "metro" as the third argument it captures the city-8 metro run on a phone through the owner's playtest address
+// (?debug&set=city-8&metro: the set's own route, a seed whose descent comes a few seconds after the stage start, no
+// override): approach, escalator down, station, tunnel, escalator up and the exit (files <outDir>/<tier>-metro-*.jpg),
+// the station and the tunnel at minutes 0 and 28 with the mean luma of each capture, and the calls, triangles, live
+// textures and shader programs at five points of every metro section (entry to exit), with the peak per section.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -420,6 +425,87 @@ if (process.argv[4] === 'perf') {
     await page.waitForTimeout(600)
     await page.screenshot({ path: join(out, tier + '-perf-result.jpg'), quality: 84 })
     console.log(tier, 'summary (SwiftShader, not a phone):\n' + (await page.evaluate(() => document.querySelector('#perf-sum pre').textContent)))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'metro') {
+  const sharp = (await import('sharp')).default
+  const luma = async (shot) => {
+    const { data } = await sharp(shot).greyscale().raw().toBuffer({ resolveWithObject: true })
+    let sum = 0
+    for (let i = 0; i < data.length; i++) sum += data[i]
+    return Math.round((10 * sum) / data.length) / 10
+  }
+  for (const tier of tiers) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB' })
+    page.on('pageerror', (e) => console.error(e.message))
+    // First-run hints already seen, so they do not cover the view.
+    await page.addInitScript(() => localStorage.setItem('tag-chain.hints', 'runner,chaser'))
+    await page.goto(base + '?tier=' + tier + '&debug&set=city-8&metro')
+    await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside')
+    await page.waitForFunction(() => window.tagChain.endurance !== null && window.tagChain.stats.tick > 0 && window.tagChain.route)
+    await page.evaluate(() => (window.tagChain.paused = true))
+    if (tier !== 'lite') await page.waitForFunction(() => window.tagChain.stats.heroes && window.tagChain.stats.traffic, null, { timeout: 180000 })
+    const run = await page.evaluate(() => {
+      const r = window.tagChain.route
+      for (let i = 1; i < 400; i++) {
+        const m = r.metro(i)
+        if (m && m.k === 0) return { set: r.set, seed: r.seed, start: i, length: m.length, tick: window.tagChain.stats.tick }
+      }
+    })
+    console.log(tier, 'run', JSON.stringify(run))
+    const S = run.start * 108,
+      up = (run.start + run.length - 1) * 108
+    const at = (d) => Math.max(0, Math.round(((d - 6.5) * 60) / 11))
+    const views = [
+      ['approach', S - 10, 10],
+      ['descent-top', S + 5, 10],
+      ['descent', S + 52, 10],
+      ['station', S + 108 + 26, 10],
+      ['station-far', S + 108 + 70, 10, 0.5],
+      ['tunnel', S + 216 + 40, 10],
+      ['ascent', up + 50, 10],
+      ['exit', up + 101, 10],
+      ['station-m00', S + 108 + 26, 0],
+      ['station-m28', S + 108 + 26, 28],
+      ['tunnel-m00', S + 216 + 40, 0],
+      ['tunnel-m28', S + 216 + 40, 28],
+    ]
+    for (const [name, distance, minute, angle = 0] of views) {
+      const stats = await page.evaluate(async (o) => {
+        Object.assign(window.tagChain, o)
+        for (let i = 0; i < 24; i++) await new Promise(requestAnimationFrame)
+        const { section, calls, triangles, textures, programs } = window.tagChain.stats
+        return { section, calls, triangles, textures, programs }
+      }, { distance, tick: at(distance), minute, weather: 'clear', angle })
+      const shot = await page.screenshot({ path: join(out, tier + '-metro-' + name + '.jpg'), quality: 84 })
+      console.log(tier, name, JSON.stringify({ ...stats, luma: await luma(shot) }))
+    }
+    // Peak calls and triangles per metro section: entry, three middle points and exit, run camera.
+    const peaks = await page.evaluate(async ({ S, n }) => {
+      const hook = window.tagChain,
+        out = {}
+      for (let k = -1; k <= n; k++)
+        for (const l of [3, 30, 54, 80, 101]) {
+          const d = S + k * 108 + l
+          Object.assign(hook, { distance: d, tick: Math.round(((d - 6.5) * 60) / 11), angle: 0, minute: 10 })
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+          const { section, calls, triangles, textures, programs } = hook.stats
+          const p = (out[section] ??= { calls: 0, triangles: 0, textures: 0, programs: 0, samples: 0 })
+          p.calls = Math.max(p.calls, calls)
+          p.triangles = Math.max(p.triangles, triangles)
+          p.textures = Math.max(p.textures, textures)
+          p.programs = Math.max(p.programs, programs)
+          p.samples++
+        }
+      return out
+    }, { S, n: run.length })
+    for (const [section, p] of Object.entries(peaks)) console.log(tier, 'peak', section, JSON.stringify(p))
     await page.close()
   }
   await browser.close()

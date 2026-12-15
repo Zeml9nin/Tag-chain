@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { frame, width } from './path'
 import { length, Route, type Section } from './routes'
-import { places, stairs, steps, stepped } from './places'
+import { head, metroFloor, metroGround, places, stairs, steps, stepped, tail } from './places'
 import type { Tier, StreetLook } from './look'
 import { Mesher, type UV } from './skins/kit'
 import { concourseBay, concourseColumns, concourseFirst, shopStart, shopUnit, stairWidth, undergroundFixtures, undergroundKinds, type Fixture } from './visual/underground'
@@ -565,6 +565,182 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       box(0, 3.65, start + 0.6, 2 * sw + 1.4, 0.55, 0.7, 0x4a4640)
       box(0, 3.15, start + 0.22, 2 * sw - 0.4, 0.3, 0.04, 0xe8e2d4)
     }
+
+    /**
+     * Metro run (rules 8): built from the underpass sheet (lite: flat colours), the existing materials and box props
+     * only; no new texture, material or shader. Escalator tubes down and up, the station's island platform between two
+     * tracks under a vault, and the transfer tunnel. Where two metro sections meet, the wider or taller one closes
+     * itself around the other's opening; the station opens dark tunnel mouths over its tracks.
+     */
+    const lines = [0xe08a2c, 0x2a9a9a, 0x7a5ab0]
+    function metro(s: Section, start: number) {
+      const kind = s.type.id,
+        place = places.get(kind),
+        under = sheetOf('underpass'),
+        tile = (n: number) => (under ? cell(n) : undefined),
+        M = metroFloor,
+        w = place.walls[0],
+        at = (l: number) => metroGround(place, l),
+        P = (x: number, y: number, l: number) => point(x, y, start + l)
+      /** Piece across the path that follows the ground from l0 to l1, dy above it. */
+      const slope = (mat: T.Material, x0: number, x1: number, l0: number, l1: number, dy: number, tint: number, uv: UV = [0, 0, 1, 1]) =>
+        mesh(mat).quad(P(x0, at(l0) + dy, l0), P(x1, at(l0) + dy, l0), P(x1, at(l1) + dy, l1), P(x0, at(l1) + dy, l1), uv, tint)
+      /** Wall at x that follows the ground from l0 to l1, from dy0 to dy1 above it. */
+      const wallAlong = (mat: T.Material, x: number, l0: number, l1: number, dy0: number, dy1: number, tint: number, uv: UV = [0, 0, 1, 1]) =>
+        mesh(mat).quad(P(x, at(l0) + dy0, l0), P(x, at(l1) + dy0, l1), P(x, at(l1) + dy1, l1), P(x, at(l0) + dy1, l0), uv, tint)
+      /** A plain board: dark face, white band, and three small squares in invented line colours (no lettering). */
+      const board = (x: number, y: number, d: number, span: number, face = -1) => {
+        box(x, y, d, span, 0.5, 0.08, 0x1e2c48)
+        box(x + 0.35, y, d + face * 0.05, span - 1.3, 0.12, 0.02, 0xeef2f6)
+        for (let k = 0; k < 3; k++) box(x - span / 2 + 0.3 + k * 0.28, y, d + face * 0.05, 0.2, 0.2, 0.02, lines[k])
+      }
+      // A closed metro neighbour outside the built window: a dark cap over the opening, so the far end of a station
+      // or tunnel reads as more tunnel instead of the empty sky behind the scene.
+      for (const k of [-1, 1]) {
+        const n = places.get(route.typeAt(s.index + k).id)
+        if (!n.ends || head(n) !== tail(n) || route.slots.some((o) => o.index === s.index + k)) continue
+        across(paint, -n.walls[0], n.walls[0], start + (k > 0 ? length + 0.5 : -0.5), M - 1.2, M + n.ceiling + 0.8, 0x0c0d10)
+      }
+      // Closing walls where this section meets another metro section at the lower level.
+      if (kind !== 'station')
+        for (const [k, d] of [
+          [-1, start],
+          [1, start + length],
+        ] as const) {
+          const n = places.get(route.typeAt(s.index + k).id)
+          if (!n.ends || (k < 0 ? tail(n) : head(n)) !== M || (k < 0 ? head(place) : tail(place)) !== M) continue
+          const nw = n.walls[0],
+            top = M + place.ceiling,
+            ntop = M + n.ceiling
+          if (w > nw) for (const e of [-1, 1]) across(shade, e * nw, e * w, d, M, top, 0x6a6e76)
+          if (top > ntop) across(shade, -Math.min(w, nw), Math.min(w, nw), d, ntop, top, 0x5e6068)
+        }
+      if (kind === 'metro-down' || kind === 'metro-up') {
+        const h = place.ceiling,
+          up = kind === 'metro-up',
+          street = up ? length : 0
+        for (let l = 0; l < length; l += 3) {
+          const l1 = Math.min(length, l + 3)
+          // Three escalators (stepped treads), metal decks between them, balustrades with a black handrail.
+          for (const [x0, x1] of [[-3.3, -1.15], [-1.05, 1.05], [1.15, 3.3]])
+            slope(under ?? paint, x0, x1, l, l1, 0, under ? 0xc4c4c8 : 0x55585e, tile(4))
+          for (const e of [-1, 1]) {
+            slope(paint, e * 1.05, e * 1.15, l, l1, 0.03, 0xb8b4aa)
+            wallAlong(shade, e * 3.3, l, l1, 0, 1.0, 0xc9c2b4)
+            slope(paint, e * 3.24, e * 3.42, l, l1, 1.0, 0x1b1d22)
+            slope(paint, e * 3.42, e * w, l, l1, 0.95, 0xa8a092)
+            wallAlong(under ?? shade, e * w, l, l1, 0.95, h, under ? 0xe8e4da : 0xd2cdc2, tile(0))
+          }
+          slope(under ?? shade, -w, w, l, l1, h, under ? 0xb0b0b8 : 0x6a6c72, tile(5))
+          if (l % 6 === 3) {
+            // Ring light across the tube, lamp posts on the outer decks, and their pools.
+            slope(glow, -w + 0.3, w - 0.3, l + 1.4, l + 1.65, h - 0.02, 0xfff2d8)
+            tiles?.pool(0, start + l + 1.5, 3.2, 0.55)
+            for (const e of [-1, 1]) {
+              rod(e * 3.66, at(l) + 1.5, start + l, 0.07, 1.1, 0x2c3036)
+              box(e * 3.66, at(l) + 2.12, start + l, 0.2, 0.26, 0.2, 0xfff0c8)
+            }
+          }
+        }
+        // Step edges every 0.8 m: the yellow nosing lines that read as a moving escalator.
+        for (let l = 0.4; l < length - 0.1; l += lite ? 1.6 : 0.8) slope(paint, -3.3, 3.3, l, l + 0.06, 0.006, 0xd8b840)
+        // Street level beside the pavilion, facades, and the street over the tube where its roof is below ground.
+        for (const e of [-1, 1]) {
+          flat(pavement, e * w, e * 8.6, start, start + length, 0.15, photo ? 0xe0ded8 : 0xcac6b9)
+          for (let j = 0; j < length; j += 12) facade(e * 8.5, start + j, 12, 14 + ((j / 12 + e + 2) % 3) * 3, j)
+        }
+        for (let l = 0; l < length; l += 3) if (Math.min(at(l), at(l + 3)) + h < 0.15) flat(pavement, -w, w, start + l, start + l + 3, 0.15, photo ? 0xe0ded8 : 0xcac6b9)
+        // Pavilion portal at the street end: pillars, a header and the board over the opening.
+        const d0 = start + street
+        across(shade, -w - 0.3, w + 0.3, d0, h, h + 1.2, 0x4a4640)
+        for (const e of [-1, 1]) box(e * (w + 0.15), (h + 1.2) / 2, d0, 0.3, h + 1.2, 0.45, 0x4a4640)
+        board(0, h + 0.6, d0 + (up ? 0.3 : -0.3), 3.8, up ? 1 : -1)
+        // Inside, near the lower level: a hanging board over the lanes (the way on, or the way out).
+        const lb = up ? length - 14 : 20
+        board(0, at(lb) + h - 0.55, start + lb, 3.0)
+        return
+      }
+      if (kind === 'station') {
+        const edge = 4.1,
+          pit = M - 1.1,
+          P2 = 7.4,
+          apex = M + 5.6,
+          shoulder = M + 5.3,
+          eave = M + 4.4
+        for (let l = 0; l < length; l += 3) {
+          const d = start + l,
+            e = d + 3
+          // Island platform: polished floor, white line, yellow edge strip, the edge face down to the track bed.
+          for (const [x0, x1] of [[-edge, 0], [0, edge]]) flat(under ?? paint, x0, x1, d, e, M, under ? 0xeae6dc : 0xb8b4aa, tile(1))
+          for (const k of [-1, 1]) {
+            flat(paint, k * 3.5, k * 3.6, d, e, M + 0.01, 0xf0ece4)
+            flat(paint, k * 3.75, k * 4.08, d, e, M + 0.012, 0xf2c200)
+            side(shade, k * edge, d, e, pit, M, 0x34363c)
+            flat(paint, k * edge, k * P2, d, e, pit, 0x4a4640)
+            // Track wall: tiles, a band in the line colour, the vault springing above.
+            side(under ?? shade, k * P2, d, e, pit, eave, under ? 0xd8d2c4 : 0xbcb4a4, tile(0))
+            side(paint, k * (P2 - 0.01), d, e, M + 3.1, M + 3.45, lines[0])
+            mesh(under ?? shade).quad(point(k * P2, eave, d), point(k * 3.7, shoulder, d), point(k * 3.7, shoulder, e), point(k * P2, eave, e), tile(5) ?? [0, 0, 1, 1], under ? 0xc8c8cc : 0x7a7e86)
+            mesh(under ?? shade).quad(point(k * 3.7, shoulder, d), point(0, apex, d), point(0, apex, e), point(k * 3.7, shoulder, e), tile(5) ?? [0, 0, 1, 1], under ? 0xd0d0d4 : 0x82868e)
+            flat(glow, k * 2.0 - 0.07, k * 2.0 + 0.07, d + 0.3, e - 0.3, M + 5.4, 0xf2f6ff)
+          }
+          // Sleepers under both tracks.
+          for (let m = 0.3; m < 3; m += lite ? 2.4 : 1.2) for (const k of [-1, 1]) flat(paint, k * 4.4, k * 6.7, d + m, d + m + 0.25, pit + 0.02, 0x3a3028)
+          if (l % 6 === 0) tiles?.pool(0, d + 1.5, 3.2, 0.55)
+        }
+        // Rails: two per track, in 12 m lengths.
+        for (let l = 6; l < length; l += 12) for (const x of [-6.3, -4.8, 4.8, 6.3]) box(x, pit + 0.1, start + l, 0.07, 0.16, 12, 0x8a8c90)
+        // Ribs of the vault every 9 m, and name boards (plain, no lettering) on both track walls.
+        for (let l = 4.5; l < length; l += 9) {
+          box(0, apex - 0.12, start + l, 7.4, 0.22, 0.35, 0xcfc8ba)
+          for (const k of [-1, 1]) box(k * 5.55, (shoulder + eave) / 2 - 0.1, start + l, 3.81, 0.22, 0.35, 0xcfc8ba, -k * Math.atan2(shoulder - eave, P2 - 3.7))
+        }
+        for (let l = 13.5; l < length; l += 27) for (const k of [-1, 1]) board(k * (P2 - 0.1), M + 2.2, start + l, 4.2)
+        board(0, M + 4.3, start + 54, 3.4)
+        // Ends: walls round the neighbour's opening, and a dark tunnel mouth over each track.
+        for (const [k, d] of [
+          [-1, start],
+          [1, start + length],
+        ] as const) {
+          const n = places.get(route.typeAt(s.index + k).id),
+            nw = n.ends ? n.walls[0] : edge,
+            ntop = n.ends ? M + n.ceiling : M
+          for (const e of [-1, 1]) {
+            across(shade, e * nw, e * edge, d, M, apex, 0x8c8478)
+            across(shade, e * edge, e * P2, d, pit, apex, 0x8c8478)
+            across(paint, e * 4.35, e * 7.15, d - k * 0.03, pit, M + 3.0, 0x060709)
+            across(paint, e * 4.25, e * 7.25, d - k * 0.02, M + 3.0, M + 3.3, 0x5e6068)
+          }
+          across(shade, -nw, nw, d, ntop, apex, 0x8c8478)
+        }
+        return
+      }
+      // Transfer tunnel: terracotta tiles under a teal stripe, a pale upper wall, ring frames and hanging boards.
+      const top = M + place.ceiling
+      for (let l = 0; l < length; l += 3) {
+        const d = start + l,
+          e = d + 3
+        flat(under ?? paint, -w, w, d, e, M, under ? 0xffffff : 0x7c7a78, tile(1))
+        for (const x of [-w, w]) {
+          side(under ?? shade, x, d, e, M, M + 1.3, under ? 0xe2b49c : 0xb8664a, tile(0))
+          side(paint, x - Math.sign(x) * 0.01, d, e, M + 1.3, M + 1.42, lines[1])
+          side(under ?? shade, x, d, e, M + 1.42, top, under ? 0xf0ece0 : 0xd8d2c4, tile(0))
+        }
+        flat(under ?? shade, -w, w, d, e, top, under ? 0xb0b0b8 : 0x6a6c72, tile(5))
+        if (l % 6 === 0) {
+          flat(glow, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
+          tiles?.pool(0, d + 0.9, 3, 0.55)
+          for (const e2 of [-1, 1]) {
+            const x = (e2 * width(route, d)) / 2
+            flat(paint, x - 0.045, x + 0.045, d, e, M + 0.02, 0xf2d35a)
+          }
+        } else {
+          box(0, top - 0.12, d, 2 * w, 0.24, 0.3, 0x5a5048)
+          for (const e2 of [-1, 1]) box(e2 * (w - 0.1), M + 1.6, d, 0.2, 3.2, 0.3, 0x5a5048)
+        }
+      }
+      for (const l of [18, 72]) board(0, top - 0.55, start + l, 2.8)
+    }
     for (const s of route.slots) {
       if (s.index < 0) continue
       const start = s.index * length,
@@ -597,11 +773,15 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       /** A turn's van side street opens one side only. */
       const opening = (side: number, d: number, e = 0.6) =>
         kind === 'turn' && !!s.van && side === s.van.side && Math.abs(d - s.van.z) < crossHalf + e
+      if (s.type.metro) {
+        metro(s, start)
+        continue
+      }
       const level = place.level
       // Kerb step at the entry: a visible riser where the walking surface changes height.
-      if (before.level !== level) {
-        const lo = Math.min(before.level, level),
-          hi = Math.max(before.level, level)
+      if (tail(before) !== head(place)) {
+        const lo = Math.min(tail(before), head(place)),
+          hi = Math.max(tail(before), head(place))
         across(paint, -8.6, 8.6, start, lo, hi, 0xd8d2c4)
         flat(paint, -8.6, 8.6, start - 0.12, start + 0.12, hi + 0.004, 0xbdb6a8)
       }

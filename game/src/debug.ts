@@ -1,4 +1,21 @@
 /**
+ * Owner playtest hooks read from the page address (`?debug` only): `stage=N` (rules 7 sets, 1-based), `set=<id>` (a
+ * run on that set instead of the opponent's) and `metro` (with a set that has metro runs: a seed whose first metro
+ * run starts within two sections of the stage start, see main.ts `trial`). Pure, so tests can call it.
+ */
+export function playtest(search: string) {
+  const q = new URLSearchParams(search)
+  const on = q.has('debug')
+  const n = Number(q.get('stage'))
+  const set = q.get('set')
+  return {
+    stage: on && Number.isInteger(n) && n >= 1 ? n : null,
+    set: on && set && /^[a-z0-9-]{1,32}$/.test(set) ? set : null,
+    metro: on && q.has('metro'),
+  }
+}
+const asked = playtest(typeof location === 'undefined' ? '' : location.search)
+/**
  * Test hooks, active only with `?debug` in the URL (used by tools/shots.mjs and tools/budget.mjs).
  * minute and weather fix the time of day and the weather of the look.
  * auto lets the autopilot play the local role, angle fixes the orbit angle, tick fixes the drawn tick, paused stops the simulation clock, timeScale speeds it up.
@@ -34,12 +51,14 @@ export const debug = {
    * at that section's nominal tick, the opponent plays on the autopilot, and the run stores no recording and leaves
    * the wallet as it was.
    */
-  stage: (() => {
-    if (typeof location === 'undefined') return null
-    const q = new URLSearchParams(location.search)
-    const n = Number(q.get('stage'))
-    return q.has('debug') && Number.isInteger(n) && n >= 1 ? n : null
-  })(),
+  stage: asked.stage,
+  /**
+   * Owner playtest (`?debug&set=city-8`): the run uses this set (and the opponent's seed) instead of the opponent's
+   * set; like the stage start, the opponent plays on the autopilot and the run stores no recording and leaves the wallet.
+   */
+  set: asked.set,
+  /** Owner playtest (`?debug&set=city-8&metro`): start a few seconds before a metro run (see main.ts `trial`). */
+  metro: asked.metro,
   /** The local role plays itself (runner: the attentive bot, chaser: the autopilot); actions are recorded as inputs. */
   auto: false,
   timeScale: 1,

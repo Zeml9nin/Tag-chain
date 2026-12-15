@@ -3,7 +3,7 @@ import { debug } from '../debug'
 import { Registry } from '../registry'
 import { length } from '../routes'
 import { config } from '../config'
-import { places, stairs } from '../places'
+import { head, places, stairs, tail } from '../places'
 import { mood } from './light'
 import { dayUniforms, directShade, drySurface, facadeFill, facadeKey } from './street'
 import { day } from './daytime'
@@ -27,6 +27,12 @@ tileLights.register({ id: 'underpass', mode: 'tunnel' })
 tileLights.register({ id: 'arcade', mode: 'tunnel', base: 0.2 })
 tileLights.register({ id: 'underpass-turn', mode: 'tunnel' })
 tileLights.register({ id: 'concourse', mode: 'tunnel', base: 0.2 })
+// Metro (rules 8): escalator tubes and the station lit through, the transfer tunnel darker between its lamps. Daylight
+// only down the escalator that reaches the street; station and tunnel never get it (no sun, no time of day there).
+tileLights.register({ id: 'metro-down', mode: 'tunnel', base: 0.2 })
+tileLights.register({ id: 'station', mode: 'tunnel', base: 0.24 })
+tileLights.register({ id: 'metro-tunnel', mode: 'tunnel', base: 0.12 })
+tileLights.register({ id: 'metro-up', mode: 'tunnel', base: 0.2 })
 const lights = new Map(tileLights.all().map((t) => [t.id, t]))
 
 /**
@@ -160,10 +166,12 @@ export function streetTiles(renderer: T.WebGLRenderer) {
     const w = boreOf(kind) + 0.1,
       floor = light.base ?? dark
     quad(base, -w, 0, w, 0, w, length, -w, length, floor)
+    // Only an end that rises to the street lets daylight in (both ends of the underpass and its variants).
+    const p = places.get(kind)
     for (const [a, b, c] of [
       [0, stairs, stairs + 9],
       [length, length - stairs, length - stairs - 9],
-    ]) {
+    ].filter((_, k) => (k ? tail(p) : head(p)) > p.floor)) {
       quad(glow, -w, a, w, a, w, b, -w, b, 1, 1, 0.9, 0.9)
       quad(glow, -w, b, w, b, w, c, -w, c, 0.9, 0.9, floor, floor)
     }
