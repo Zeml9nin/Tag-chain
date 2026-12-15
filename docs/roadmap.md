@@ -21,7 +21,7 @@ Target devices: Max must hold 60 fps on a Pixel 6 Pro class phone and is the def
 | 1 | Visual leftovers: walkers through the van, car body past its collision box, box cars on Lite, far officers without camo, sun patch in the concourse, faint park shade | merged, published; the car body past its collision box (0.715 m at each end) is accepted as it is, so no test changes; park shade to judge on a phone | `docs/visual/leftovers/` |
 | 1 | Offline cache for repeat visits (service worker), so the loading screen is short the second time | merged, published ([decision](visual/offline/decision.md)); phone behaviour not verified | `docs/visual/offline/` |
 | 2 | Thirty minutes that stay dynamic: difficulty curve by minute, balance targets as numbers from `balance.mjs`, closer load for runner and chaser | in progress on `feat/phase2-curve` (step 1: baseline, tool, decision); any change of the run itself goes into a new set `city-7`, because city-6 is released | `docs/phase2/` |
-| 2 | Time of day that advances with the run, and weather, by light only | in progress on `feat/time-of-day` | `docs/visual/daytime/` |
+| 2 | Time of day that advances with the run, and weather, by light only | built, on the preview: afternoon at the start, golden hour at minute 10, dusk at 18, night with lamp pools from 25; seeded weather (clear, overcast, haze); phone look not verified ([decision](visual/daytime/decision.md)) | `docs/visual/daytime/` |
 | 3 | Max on the Pixel class headroom: new Max limits proposed from phase 0 numbers (owner's word needed), denser crowd, longer view, cheap wet-road and baked-light effects | planned; waits for the 30-minute soak on the phone | `docs/visual/decision.md` |
 | 4 | Metro chapter in the next new set after the curve's (`city-8` if the curve takes `city-7`): long escalator down, station, transfer tunnels between lines, back to the street; needs sections that stay at the lower level | planned | `docs/rules6/decision.md` |
 | 5 | Server for chain recordings (needed to go beyond local recordings) | not started | `docs/concept.md` |
@@ -42,6 +42,7 @@ Decisions taken for the owner (delegated; each can be reversed in one small chan
 | Car body longer than its collision box | accepted | the fix shortens blocking cars and changes a vehicle test for a gap of 0.7 m that reads as a near miss |
 | First-run hints | once per role | runner and chaser have different controls to learn |
 | Offline cache page timeout | 3 s | long enough for a slow network, short enough that a dead one does not hold the menu |
+| Time of day | every run starts in the afternoon (seeded start minute 0 to 6); no weather picker; Lite gets no lamp pools; night brightness judged on the owner's phone | the run itself tells the time: night means minute 25 |
 | Lite and Medium | Lite frozen (rule above); Medium decided after the soak | tier cost is in checking, not in code; Lite is the fallback for heat, weak phones and data saving |
 
 Rule: an item moves to "in progress" only when a branch or draft pull request exists for it.
