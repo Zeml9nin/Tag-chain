@@ -32,6 +32,9 @@
 // run's own route, no override: each type with stairs entered from the street (approach, stairs down, middle, stairs
 // up), the first van ambush with the rules 6 timing (runner at his nominal distance for each tick), and on max two
 // crossing frames over the eight-car cap where a far cross car in the portrait view angle is not drawn.
+// With "ux" as the third argument it captures the touch UX set (docs/visual/ux, first tier given): menu settings,
+// first-run hints of both roles in English and Ukrainian, the HUD, the result and one tap on Retry, on a tall
+// 412 x 892 phone with emulated safe-area insets and on 390 x 780 (see the block below).
 // With "loading" as the third argument it captures the loading screens before the menu and before a run on a phone
 // (files <outDir>/<tier>-menu.jpg, <tier>-run.jpg, max-menu-uk.jpg; each held at a step by delaying a file) and prints each loading screen's step times and
 // whether the first 120 run frames add a shader program or a texture (see the block below).
@@ -130,6 +133,117 @@ if (lookdev) {
       return { median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)] }
     })
     console.log(tier, 'SwiftShader at 2x, not a phone: frame ms', JSON.stringify(ms))
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'ux') {
+  // UX quick wins on touch phones (docs/visual/ux): a Pixel-6-Pro-like tall viewport (412 x 892, safe-area insets
+  // emulated: 36 px top for the status bar and camera hole, 24 px bottom for the gesture bar) and the 390 x 780 phone
+  // without insets. Per page: the menu with the settings, the first-run hints of the role (a real touch flick
+  // dismisses the control hint), the HUD after the hints, the result screen and one tap on Retry (the loading screen).
+  // Prints tap targets under 44 CSS px and fixed UI inside the insets.
+  const tall = { name: 'tall', width: 412, height: 892, insets: { top: 36, bottom: 24 } }
+  const plan = [
+    [tall, 'en-GB', 'runner', true],
+    [tall, 'en-GB', 'chaser'],
+    [tall, 'uk-UA', 'runner'],
+    [tall, 'uk-UA', 'chaser', true],
+    [viewports[0], 'en-GB', 'runner', true],
+    [viewports[0], 'uk-UA', 'chaser'],
+  ]
+  const audit = (page, what, insets = {}) =>
+    page.evaluate(
+      ([what, insets]) => {
+        const bad = []
+        for (const el of document.querySelectorAll('main button, main label, main select')) {
+          const r = el.getBoundingClientRect()
+          if (!r.width) continue
+          if (r.height < 44 || r.width < 44) bad.push(`${el.id || el.tagName.toLowerCase()} ${Math.round(r.width)}x${Math.round(r.height)}`)
+          if (r.top < (insets.top ?? 0) || r.bottom > innerHeight - (insets.bottom ?? 0)) bad.push(`${el.id || el.tagName} in inset`)
+        }
+        for (const el of document.querySelectorAll('aside, header, #sound, small, #hint')) {
+          const r = el.getBoundingClientRect()
+          if (r.width && (r.top < (insets.top ?? 0) || r.bottom > innerHeight - (insets.bottom ?? 0))) bad.push(`${el.id || el.tagName} in inset`)
+        }
+        return `${what}: ${bad.length ? bad.join(', ') : 'all targets >= 44 px, none in the insets'}`
+      },
+      [what, insets],
+    )
+  for (const [vp, locale, role, full] of plan) {
+    const tier = tiers[0]
+    const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 2, locale, hasTouch: true, isMobile: true })
+    page.on('pageerror', (e) => console.error(e.message))
+    const cdp = await page.context().newCDPSession(page)
+    if (vp.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: vp.insets })
+    const name = (n) => join(out, `${vp.name}-${locale.slice(0, 2)}-${n}.jpg`)
+    const shot = (n) => page.screenshot({ path: name(n), quality: 82 })
+    const frames = () => page.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame) })
+    await page.goto(base + '?tier=' + tier + '&debug')
+    await page.waitForSelector('#' + role, { timeout: 120000 })
+    await page.waitForTimeout(500)
+    if (role === 'runner') await shot('menu')
+    console.log(await audit(page, `${vp.name} ${locale} menu`, vp.insets))
+    await page.tap('#' + role)
+    await page.waitForSelector('#hint', { timeout: 120000 })
+    await page.evaluate(() => (window.tagChain.paused = true))
+    await frames()
+    await shot(role + '-hint-1')
+    // A short flick (16 px in 80 ms, under the 22 px swipe threshold) through CDP touch events: it must count.
+    const before = await page.textContent('#hint')
+    const x = vp.width / 2, y = vp.height * 0.6
+    // Explicit timestamps 40 ms apart: software rendering would otherwise space the events by its slow frames.
+    const t0 = Date.now() / 1000
+    const touch = (type, px, i) =>
+      cdp.send('Input.dispatchTouchEvent', { type, timestamp: t0 + i * 0.04, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y }] })
+    await touch('touchStart', x, 0)
+    await touch('touchMove', x + 8, 1)
+    await touch('touchMove', x + 16, 2)
+    await touch('touchEnd', 0, 3)
+    await frames()
+    const after = await page.textContent('#hint')
+    console.log(`${vp.name} ${locale} ${role} flick 16 px: hint ${before === after ? 'NOT dismissed' : 'dismissed'} ("${before}" -> "${after}")`)
+    await shot(role + '-hint-2')
+    if (!full) {
+      await page.close()
+      continue
+    }
+    await page.evaluate(() => (window.tagChain.paused = false))
+    await page.waitForSelector('#hint', { state: 'detached', timeout: 60000 })
+    await page.waitForTimeout(600)
+    await page.evaluate(() => (window.tagChain.paused = true))
+    await frames()
+    await shot(role + '-hud')
+    console.log(await audit(page, `${vp.name} ${locale} hud`, vp.insets))
+    await page.evaluate(() => Object.assign(window.tagChain, { paused: false, timeScale: 40 }))
+    await page.waitForSelector('article h2', { timeout: 180000 })
+    await page.waitForTimeout(500)
+    await shot(role + '-result')
+    console.log(await audit(page, `${vp.name} ${locale} result`, vp.insets))
+    const r = await page.evaluate(() => {
+      const b = document.querySelector('#retry').getBoundingClientRect()
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), height: innerHeight }
+    })
+    console.log(`${vp.name} ${locale} retry button ${r.top}-${r.bottom} of ${r.height} px (lower half: ${r.top > r.height / 2})`)
+    await page.tap('#retry')
+    await page.waitForSelector('article.loading', { timeout: 10000 })
+    await shot(role + '-retry-loading')
+    await page.waitForSelector('aside', { timeout: 120000 })
+    console.log(`${vp.name} ${locale} one tap on Retry started a ${role} run; hints shown again: ${(await page.$('#hint')) !== null}`)
+    await page.close()
+  }
+  // Landscape phone and tablet: the menu must still fit (no capture of a run).
+  for (const vp of [{ name: 'landscape', width: 892, height: 412 }, { name: 'tablet', width: 820, height: 1180 }]) {
+    const page = await browser.newPage({ viewport: vp, deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?tier=' + tiers[0] + '&debug')
+    await page.waitForSelector('#runner', { timeout: 120000 })
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: join(out, vp.name + '-en-menu.jpg'), quality: 82 })
+    console.log(await audit(page, vp.name + ' menu'))
+    console.log(vp.name, 'menu fits:', await page.evaluate(() => document.querySelector('footer').getBoundingClientRect().top >= 0))
     await page.close()
   }
   await browser.close()
