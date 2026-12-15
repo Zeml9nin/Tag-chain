@@ -9,6 +9,7 @@ import { config } from './config'
 import { options, pixelCap } from './tier'
 import { lookBack } from './skins/poses'
 import { debug } from './debug'
+import { probe } from './probe'
 import type { Design, Model, Street, Tier } from './look'
 import type { Looks } from './photo'
 import type { initial, Item } from './simulation'
@@ -30,6 +31,7 @@ export function render(
   const opts = options(photo ? tier : 'lite', config.maxPixelRatio)
   const renderer = new T.WebGLRenderer({ antialias: opts.antialias, alpha: true, powerPreference: 'high-performance' })
   const canvas = renderer.domElement
+  if (probe.on) probe.renderer = renderer
   document.body.prepend(canvas)
   document.body.classList.toggle('photo', !!photo)
   const scene = new T.Scene()
@@ -377,6 +379,7 @@ export function render(
   function dispose() {
     if (disposed) return
     disposed = true
+    if (probe.renderer === renderer) probe.renderer = null
     window.removeEventListener('resize', resize)
     canvas.remove()
     if (warming) void warming.then(releaseScene)

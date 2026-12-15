@@ -14,6 +14,7 @@ import { loadLooks, loaded, progress, type Looks } from './photo'
 import { Quality, throughput, readSetting, writeSetting, type Setting } from './tier'
 import { runSteps, type Step } from './loading'
 import { debug } from './debug'
+import { probe as perf } from './probe'
 import type { Tier } from './look'
 import * as ui from './ui'
 import { cue, prepareMusic } from './audio/control'
@@ -57,8 +58,8 @@ let failed = false
 function tier(): Tier {
   return failed ? 'lite' : quality.selected
 }
-function pressure() {
-  quality.pressure()
+function pressure(e?: unknown) {
+  quality.pressure(e instanceof Event ? e.type : 'extras failed')
 }
 for (const event of ['memorypressure', 'memorywarning', 'thermalpressure']) window.addEventListener(event, pressure)
 function graphics(): ui.Graphics {
@@ -112,6 +113,7 @@ async function loadScreen(
   extra: Step[] = [],
 ) {
   const begin = performance.now()
+  perf.phase = 'loading'
   const ms: Record<string, number> = {}
   // Photo looks: 0..40% of the bar when they still have to download.
   const fetching = tier() !== 'lite' && !failed && !loaded.has(themeId)
@@ -133,6 +135,7 @@ async function loadScreen(
   at = performance.now()
   const report = { kind: run ? 'run' : 'menu', tier: looks ? tier() : 'lite', ms, total: Math.round(at - begin), timedOut: first.timedOut || second.timedOut, skipped: second.skipped }
   if (debug.on) debug.loaded = report
+  if (perf.on) perf.loaded[report.kind] = report
   if (report.timedOut) console.warn('Loading took too long, starting with what is ready', report)
   return view
 }
@@ -148,6 +151,7 @@ async function title(error = false) {
     id = requestAnimationFrame(loop)
   }
   loop(performance.now())
+  perf.phase = 'menu'
   onTitle = true
   cue('menu')
   closeMenu = () => {
@@ -166,6 +170,7 @@ async function start(role: Role) {
   // One WebGL context at a time: the title scene goes before the run's is built behind the loading screen.
   closeMenu()
   closeMenu = () => {}
+  perf.phase = 'loading'
   ui.loading(0)
   const music = prepareMusic('chase').catch(() => false)
   try {
@@ -197,6 +202,7 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   const rate = throughput(),
     activeTier = tier()
   const { role } = recording
+  perf.phase = 'run'
   cue('chase')
   view.canvas.addEventListener('webglcontextlost', pressure, { once: true })
   const bus = new Bus()
@@ -287,6 +293,7 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
         still = view.canvas.toDataURL('image/webp', 0.8)
       } catch {}
       debug.endurance = null
+      perf.phase = 'result'
       cue('result')
       view.canvas.removeEventListener('webglcontextlost', pressure)
       view.dispose()
@@ -312,3 +319,5 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
 // Look-dev slice of the visual overhaul (docs/visual): a separate chunk, opened only with ?lookdev.
 if (new URLSearchParams(location.search).has('lookdev')) void import('./visual/slice').then((m) => m.start())
 else title()
+// Phone performance overlay (docs/visual/perf): a separate chunk, opened only with ?perf.
+if (perf.on) void import('./perf').then((m) => m.start(quality))

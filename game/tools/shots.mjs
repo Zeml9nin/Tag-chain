@@ -35,6 +35,9 @@
 // With "loading" as the third argument it captures the loading screens before the menu and before a run on a phone
 // (files <outDir>/<tier>-menu.jpg, <tier>-run.jpg, max-menu-uk.jpg; each held at a step by delaying a file) and prints each loading screen's step times and
 // whether the first 120 run frames add a shader program or a texture (see the block below).
+// With "perf" as the third argument it captures the ?perf overlay on a touch phone (files <outDir>/<tier>-perf-menu.jpg,
+// <tier>-perf-run.jpg 8 s into a runner run, <tier>-perf-result.jpg with the summary panel) and prints the
+// summary text. Frame numbers in it are headless software rendering (SwiftShader), not a phone.
 // Needs Playwright with Chromium (not a project dependency). Uses the ?debug hooks from src/debug.ts.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -199,6 +202,31 @@ if (process.argv[4] === 'loading') {
     })
     console.log(tier, 'SwiftShader, not a phone: loading ms', JSON.stringify({ menu, run }))
     console.log(tier, 'first 120 run frames', JSON.stringify(first), first.programs === first.warm.programs && first.textures === first.warm.textures ? 'nothing new' : 'NEW PROGRAMS OR TEXTURES')
+    await page.close()
+  }
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
+if (process.argv[4] === 'perf') {
+  for (const tier of tiers) {
+    const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true })
+    page.on('pageerror', (e) => console.error(e.message))
+    await page.goto(base + '?perf=1&tier=' + tier + '&debug')
+    await page.waitForSelector('#runner', { timeout: 120000 })
+    await page.waitForTimeout(4000)
+    await page.screenshot({ path: join(out, tier + '-perf-menu.jpg'), quality: 84 })
+    // The runner never steers: 8 s into the run (before the catch), then at 6x time until caught.
+    await page.evaluate(() => document.querySelector('#runner').click())
+    await page.waitForSelector('aside', { timeout: 120000 })
+    await page.waitForTimeout(8000)
+    await page.screenshot({ path: join(out, tier + '-perf-run.jpg'), quality: 84 })
+    console.log(tier, 'live overlay:', await page.evaluate(() => document.querySelector('#perf').textContent))
+    await page.evaluate(() => (window.tagChain.timeScale = 6))
+    await page.waitForSelector('#perf-sum', { timeout: 300000 })
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: join(out, tier + '-perf-result.jpg'), quality: 84 })
+    console.log(tier, 'summary (SwiftShader, not a phone):\n' + (await page.evaluate(() => document.querySelector('#perf-sum pre').textContent)))
     await page.close()
   }
   await browser.close()
