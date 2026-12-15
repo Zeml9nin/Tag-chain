@@ -46,6 +46,8 @@ Decisions taken for the owner (delegated; each can be reversed in one small chan
 | Thirty-minute tail | the bribe price keeps doubling; late stages pay more cash instead | the player already learnt the doubling |
 | Judge of the curve | bot numbers are the automatic check, the owner's phone runs are the acceptance | a bot of one skill varies less than a person |
 | Camera orbit (owner: too often, too fast) | a full turn in 4 s at 15 % run speed; near miss or helper at most every 90 s, bribe every 20 s, shorter final turn | rare and readable as slow motion; numbers in `config.camera`, to tune after the phone test |
+| City-7 too easy to escape (owner) | rules 7 pressure: the chaser's edge grows 0.005 m/s per minute since the runner's last hit or bribe, capped at 0.02 | the curve was tuned on a bot that skips 6 % of rows and a person errs less; an error-free bot now reaches minute 30 in 25.5 % of runs (was about 88 %), the casual bot is unchanged (`docs/phase2/decision.md`, step 4) |
+| Caught with cash and no bribe (owner) | rule unchanged (the price doubles after every payment); the end screen, the paid notice and the HUD colour now say which bribe is due | bots found no run ended while the wallet covered the price; $1,100 does not cover the second bribe of $2,000 |
 | Lite and Medium | Lite frozen (rule above); Medium decided after the soak | tier cost is in checking, not in code; Lite is the fallback for heat, weak phones and data saving |
 
 Rule: an item moves to "in progress" only when a branch or draft pull request exists for it.
