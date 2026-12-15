@@ -2,11 +2,25 @@ import * as T from 'three'
 import { faceMaterial } from '../skins/anatomy'
 import type { Rig } from '../skins/poses'
 import { gaze, runStride } from './gait'
-import { chaserOutfit, grandmotherOutfit, human, runnerOutfit, womanOutfit } from './human'
+import { chaserOutfit, grandmotherOutfit, human, runnerOutfit, womanOutfit, type Outfit } from './human'
 import type { streetTiles } from './tiles'
 
 type Kind = 'walker' | 'officer' | 'grandmother' | 'woman' | 'runner'
-const outfits = [womanOutfit, { ...chaserOutfit, patch: undefined }, grandmotherOutfit, runnerOutfit]
+/** A background jogger is never the hero runner: grey hoodie with the hood up, dark joggers, no cap. */
+export const joggerOutfit: Outfit = {
+  ...runnerOutfit,
+  coat: { color: 0x4a5566 },
+  coatBack: { color: 0x4a5566 },
+  sleeve: { color: 0x4a5566 },
+  hood: { color: 0x424c5c },
+  legs: { color: 0x23262d },
+  shoes: { color: 0x2b2d33, rough: 0.6 },
+  sole: 0xd8d8da,
+  hair: 0x1f1a17,
+  face: [1, 1],
+  cap: undefined,
+}
+const outfits = [womanOutfit, { ...chaserOutfit, patch: undefined }, grandmotherOutfit, joggerOutfit]
 const jogStride = runStride(3.3)
 
 /** Solve the two rigid links of human() in the forward plane. The ankle retreats exactly

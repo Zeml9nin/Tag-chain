@@ -225,3 +225,11 @@ it('keeps a detailed walker on the camera side of the pavement in the captured r
     batch.dispose()
   }
 })
+
+import { joggerOutfit } from './pedestrians'
+import { runnerOutfit as hero } from './human'
+it('a background jogger does not wear the hero runner outfit', () => {
+  expect(joggerOutfit.cap).toBeUndefined()
+  expect(joggerOutfit.coat.color).not.toBe(hero.coat.color)
+  expect(joggerOutfit.legs.color).not.toBe(hero.legs.color)
+})
