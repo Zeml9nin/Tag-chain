@@ -346,6 +346,8 @@ function staged(items: Route, state: ReturnType<typeof initial>) {
     runner: { ...state.runner, z: z + c.lead },
     chaser: { ...state.chaser, z },
     tick: Math.round((z * c.hz) / c.speed.runner),
+    // Pressure counts from the staged start, as from a run's start.
+    free: Math.round((z * c.hz) / c.speed.runner),
   }
 }
 // Look-dev slice of the visual overhaul (docs/visual): a separate chunk, opened only with ?lookdev.

@@ -73,6 +73,11 @@ export interface RouteSet {
   stages?: readonly Stage[]
   /** Rules 7: the chaser's speed over the runner's by run minute, `[from minute, metres per second]` ascending. */
   edge?: readonly (readonly [number, number])[]
+  /**
+   * Rules 7: pressure on an error-free runner. The chaser's edge grows by `rate` metres per second for every minute since
+   * the runner's last hit or bribe (from the run's start before the first), up to `cap` metres per second.
+   */
+  pressure?: { readonly rate: number; readonly cap: number }
 }
 /**
  * Rules 7: one stage of a run, from section `from` on (a runner at full speed passes about 6.1 sections a minute).
@@ -107,6 +112,8 @@ export const edge7: readonly (readonly [number, number])[] = [
   [8, 0.055],
   [22, 0.06],
 ]
+/** Rules 7 pressure of city-7 (see `RouteSet.pressure`). */
+export const pressure7 = { rate: 0.005, cap: 0.02 } as const
 /** Sections with one row fewer at the start of every stage after the first. */
 export const calm = 2
 /** Stage number (0-based) of section i in a stage table. */
@@ -177,6 +184,7 @@ sets.register({
   granny: 0.6,
   stages: stages7,
   edge: edge7,
+  pressure: pressure7,
 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-7'
@@ -483,6 +491,8 @@ export class Route {
   readonly stages?: readonly Stage[]
   /** Rules 7: chaser speed edge by run minute, if the set has one. */
   readonly edge?: readonly (readonly [number, number])[]
+  /** Rules 7: pressure on an error-free runner, if the set has it. */
+  readonly pressure?: { readonly rate: number; readonly cap: number }
   /** Make no future sections beyond the adjacent window. */
   constructor(
     readonly seed: number,
@@ -495,6 +505,7 @@ export class Route {
     if (this.rules >= 7) {
       this.stages = sets.get(set).stages
       this.edge = sets.get(set).edge
+      this.pressure = sets.get(set).pressure
     }
     this.focus(0)
   }

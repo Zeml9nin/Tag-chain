@@ -90,7 +90,7 @@ Measured numbers (`--curve city-7`, [curve-city-7.txt](curve-city-7.txt); bots, 
 | Target | Measured | Met |
 |---|---|---|
 | 1. Casual runner vs autopilot chaser, median 1.5 to 3 min | 1.96 min (p10 0.62, p90 7.92) | yes |
-| 2. Skilled runner vs autopilot chaser, median 8 to 15 min, clean share reaching 30 min at least 3 % | 14.81 min (p10 2.29, p90 24.77); 5.0 % reach 30 min, all clean (before the rules 7 touch fix: 14.82 min, 5.5 % raw, 5.0 % clean) | yes (the median is near the top of the range) |
+| 2. Skilled runner vs autopilot chaser, median 8 to 15 min, clean share reaching 30 min at least 3 % | 14.81 min (p10 2.29, p90 24.77); 5.0 % reach 30 min, all clean (before the rules 7 touch fix: 14.82 min, 5.5 % raw, 5.0 % clean) | yes then; replaced in step 4 (see below) |
 | 3. Load ratio 0.83 to 1.2 every minute from minute 3 | 0.88 to 1.09 (minute 2: 0.81, minute 1: 1.11); mean 0.98 | yes |
 | 4. Index non-decreasing by stage; no minute-2 dip | runner load by stage 13.7, 15.3, 20.4, 24.9, 26.7, 27.9, 30.6; edge never falls; minute 1 13.5 < minute 2 15.7 | yes |
 | 5. Something new every 5 min up to minute 20 | first appearances at minutes 0, 2.0, 5.1, 10.1 and 15.1 | yes |
@@ -128,6 +128,59 @@ Rejected: 0, flat and lopsided; A alone, it balances the load but cannot set the
 5. The skilled median and the tail stay a reported `--curve` number (too slow for Vitest).
 6. Re-tune the edge with `--curve city-7`; run `check:budget` on city-7 (lead); captures of each stage's first new type.
 7. Then B (the autopilot runner's miss rate by minute) as its own step.
+
+## Step 4: pressure on an error-free runner
+
+The owner's phone test said city-7 was too easy to escape. Cause, measured with bots (runner steers and skips a seeded share of rows, vs the autopilot chaser, $0 wallet, 40 seeds, `--curve city-7 --quick` with the pressure set to 0):
+
+| Skip share | 0 % | 2 % | 6 % | 20 % |
+|---|---|---|---|---|
+| Median / reach 30 / bribes per run | 30 min / 87.5 % / 3.23 | 25.1 min / 40 % / 3.23 | 15.1 min / 0 % / 2.23 | 2.1 min / 0 % / 0.55 |
+
+The curve was tuned on the 6 % runner. The autopilot chaser is hit about 0.37 times a minute (3 m each), which eats most of the early edge. Each bribe sets him back 1.5 s, and an error-free runner can pay the three bribes he meets in 30 minutes.
+
+**Rule (rules 7, city-7 only):** the chaser's edge gets extra pressure. It is `pressure.rate` × minutes since the runner's last hit or bribe (from the run's start before the first), capped at `pressure.cap`.
+- `pressure7 = { rate: 0.005, cap: 0.02 }` m/s in `game/src/routes.ts`; `pressureAt` and `step` in `game/src/simulation.ts`.
+- The state gets `free`, the tick of the last hit or bribe. It is set only on rules 7; it is undefined on earlier sets and so absent from their JSON, and their digests are unchanged.
+- It comes from simulation state only, so recordings replay it. The debug stage start counts it from the staged tick.
+- A casual runner (a hit every 35 s or so) gets under 0.003 m/s from it. An error-free runner reaches the cap after 4 minutes.
+- A simpler lever, a steeper stage edge, was not taken: it hurts the casual runner as much as the expert, and target (a) comes first.
+
+Tuning (`--quick`, 40 seeds; medians in minutes and reach 30 for skip 0 / 2 / 6 / 20 %):
+
+| rate / cap | 0 % | 2 % | 6 % | 20 % |
+|---|---|---|---|---|
+| 0.01 / 0.04 | 14.3 / 0 % | 14.3 / 0 % | 11.6 | 1.9 |
+| **0.005 / 0.02 (chosen)** | **23.3 / 25 %** | **15.8 / 7.5 %** | **13.3** | **2.0** |
+| 0.004 / 0.03 | 23.3 / 20 % | 21.2 / 10 % | 13.3 | 2.2 |
+| 0.003 / 0.02 | 25.0 / 40 % | 22.2 / 17.5 % | 13.5 | 2.3 |
+| 0.01 / 0.02 | 21.1 / 7.5 % | 14.4 / 0 % | 11.7 | 1.9 |
+| 0.008 / 0.025 | 20.6 / 7.5 % | 14.5 / 0 % | 13.0 | 2.0 |
+| 0.015 / 0.02 | 19.8 / 2.5 % | 14.3 / 0 % | 11.6 | 1.8 |
+| 0.007 / 0.02 | 23.3 / 10 % | 18.8 / 2.5 % | 12.7 | 2.0 |
+| 0.006 / 0.022 | 22.8 / 17.5 % | 19.9 / 10 % | 12.5 | 2.1 |
+
+Final, measured (full `--curve city-7`, 200 seeds, [curve-city-7.txt](curve-city-7.txt)):
+
+| Target (priority order) | Measured | Met |
+|---|---|---|
+| (a) casual 20 %: median 1.5 to 3 min | 1.96 min | yes |
+| (b) reach 30 falls as the skip share grows | 25.5 % → 5.5 % → 0.5 % → 0 % | yes |
+| (c) expert 0 %: reach 30 10 to 35 %, median at least 12 min | 25.5 %, 22.75 min (3.03 bribes per run) | yes |
+| (d) expert 2 %: median 8 to 18 min, reach 30 3 to 20 % | 19.48 min, 5.5 % | reach yes, median no (1.5 min over) |
+| (e) skilled 6 %: median 6 to 12 min | 12.81 min | no (0.8 min over) |
+| (f) load ratio 0.83 to 1.2 from minute 3, stages | 0.88 to 1.08; stage loads unchanged | yes |
+
+The 40-seed quick runs put (d) and (e) inside or near their ranges (15.8 and 13.3), but the 200-seed run is higher. Variants that meet (e) (0.01 / 0.02: 11.7 min) fail (c) and (d) (7.5 % and 0 % reach). Within the 10 variants, (e) and (c) + (d) could not be met together, so the table keeps the higher-priority targets.
+
+Start wallet (wallets persist; `--quick --wallet N`, 40 seeds), median and reach 30:
+
+| Profile | $0 | $3,000 | $10,000 |
+|---|---|---|---|
+| expert 0 % | 23.3 min, 25 % | 29.1 min, 32.5 % | 29.1 min, 32.5 % |
+| expert 2 % | 15.8 min, 7.5 % | 21.5 min, 12.5 % | 26.1 min, 12.5 % |
+
+A carried wallet buys one or two extra bribes, after which the doubling price ($16,000 for the fifth) stops it. So $10,000 moves the 0 % profile no further than $3,000 does.
 
 ## Decisions (taken for the owner, delegated)
 
