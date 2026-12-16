@@ -3,14 +3,22 @@ import { blocks, type Actor, type Item, type initial } from './simulation'
 import type { Action, Role } from './types'
 import { Route, sample, edgeAt } from './routes'
 import { pose } from './world'
-/** React within the visible warning interval, moving at most one lane per tick. */
+/** Whether an item is one to take for this role: a bundle (runner) or a rules 9 pickup of the role. */
+export function wanted(item: Item, role: Role) {
+  return item.obstacle.kind === 'cash' ? role === 'runner' : item.obstacle.kind === 'power' && item.obstacle.for === role
+}
+/**
+ * React within the visible warning interval, moving at most one lane per tick. Bundles (runner) and the role's
+ * pickups (rules 9) are taken: the bot moves into their lane.
+ */
 export function steer(a: Actor, role: Role, items: Item[] | Route, tick: number): Action[] {
   const item = items instanceof Route ? items.ahead(a.z, a.lastZ) : items[a.next]
   if (!item || item.z - a.z > c.botLead) return []
-  if (item.obstacle.kind !== 'cash' && !blocks(item, role, items instanceof Route ? items.rules : 1)) return []
+  const take = item.obstacle.kind === 'cash' || item.obstacle.kind === 'power'
+  if (!take && !blocks(item, role, items instanceof Route ? items.rules : 1)) return []
   const { lane, lean, open } = pose(item, tick)
-  if (item.obstacle.kind === 'cash') {
-    if (role === 'chaser' || lane === a.lane) return []
+  if (take) {
+    if (!wanted(item, role) || lane === a.lane) return []
     return [lane > a.lane ? 'R' : 'L']
   }
   if (item.vehicle) {
@@ -63,6 +71,8 @@ function drive(state: ReturnType<typeof initial>, role: Role, route: Route): Act
   const target = state.runner.lane
   if (dodge.length || role === 'runner' || target === a.lane) return dodge
   const next = route.ahead(a.z, a.lastZ)
+  // Rules 9: a chaser in the lane of his pickup stays there until he has it.
+  if (next && next.obstacle.kind === 'power' && wanted(next, role) && next.lane === a.lane && next.z - a.z <= c.botLead) return []
   if (next && next.obstacle.kind !== 'cash' && blocks(next, role, route.rules) && next.z - a.z < 3 * c.botLead) {
     const p = pose(next, tick)
     if (!p.open && (p.lane === target || p.lane + p.lean === target)) return []

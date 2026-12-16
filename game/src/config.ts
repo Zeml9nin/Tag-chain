@@ -104,3 +104,16 @@ export const edge9: readonly (readonly [number, number])[] = [
   [8, 0.09],
   [20, 0.1],
 ]
+/**
+ * Rules 9 pickups (docs/overhaul-v4/plan.md S8): seeded route items of kind `power`, each for one role, taken by passing
+ * it in its lane. Runner: a shield absorbs his next obstacle hit within `shield` ticks (the hit still counts as a
+ * mistake for the chaser's pressure, F3), a magnet takes bundles in the lanes next to his for `magnet` ticks. Chaser:
+ * a radio tip adds `radio` energy to his meter (capped at the meter's max). A set carries them as `RouteSet.pickups`.
+ */
+export interface PickupLaw {
+  readonly shield: number
+  readonly magnet: number
+  readonly radio: number
+}
+/** Rules 9 pickups of city-9 (see `PickupLaw`). Unreleased: S12 freezes them with the set. */
+export const pickup9: PickupLaw = { shield: 900, magnet: 600, radio: 500 }
