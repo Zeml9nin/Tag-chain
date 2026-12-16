@@ -104,6 +104,10 @@ export const strings = {
     dashChaser: 'Кидок',
     dashReady: 'готово ↑',
     combo: 'Готівка x{n}',
+    // Daily run (same seed for everyone today) and the local streak of days in a row.
+    daily: 'Забіг дня',
+    dailyPick: 'Забіг дня: обери роль',
+    dailyStreak: 'серія {n}',
   },
   en: {
     first: 'TAG',
@@ -208,6 +212,9 @@ export const strings = {
     dashChaser: 'Lunge',
     dashReady: 'ready ↑',
     combo: 'Cash x{n}',
+    daily: 'Daily run',
+    dailyPick: 'Daily run: pick a role',
+    dailyStreak: 'streak {n}',
   },
 }
 /** Supported UI languages. */

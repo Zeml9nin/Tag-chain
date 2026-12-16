@@ -110,10 +110,15 @@ export function opponent(recording: RunRecording, route: Route) {
  * step 5), so that a chaser's first touch is a bribe and the chase goes on at the doubled price.
  */
 export const scriptedWallet = 1000
-function scripted(role: Role, seed: number, legacy = false, set = current) {
+/** Recorded length of a (non-legacy) scripted recording: chasers to the cap, runners longer with the seed. */
+type Law = (role: Role, seed: number) => number
+const scriptedLaw: Law = (role, seed) => (role === 'chaser' ? capTicks : 3600 + seed * 12)
+/** F1: daily seeds are >= 100000, so the seed law would pass the cap; daily runners use seed 8's length (3696 ticks). */
+const dailyLaw: Law = (role) => (role === 'chaser' ? capTicks : 3600 + 8 * 12)
+function scripted(role: Role, seed: number, legacy = false, set = current, law = scriptedLaw) {
   const r = create(role, undefined, seed)
   Object.assign(r, { setId: set, v: versionFor(set) })
-  r.durationTicks = legacy ? 2400 : role === 'chaser' ? capTicks : 3600 + seed * 12
+  r.durationTicks = legacy ? 2400 : law(role, seed)
   if (!legacy && role === 'runner') r.result = 'chaser'
   if (legacy) {
     r.v = 2
@@ -178,6 +183,11 @@ export function scriptedRecordings(legacy = false, set = current) {
   return structuredClone(made)
 }
 const madeRecordings = new Map<string, RunRecording[]>()
+/**
+ * Daily run opponent (`role` is the opponent's) on city-9: a scripted recording with the daily length law, then the
+ * autopilot as for any scripted recording. Same seed, same opponent for everyone.
+ */
+export const dailyOpponent = (role: Role, seed: number) => scripted(role, seed, false, 'city-9', dailyLaw)
 /** Asynchronous boundary shared by local and remote stores. */
 export interface RecordingStore {
   save(recording: RunRecording): Promise<void>
