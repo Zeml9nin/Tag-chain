@@ -1,12 +1,18 @@
 /** A recording always keeps its author's role. */
 export type Role = 'runner' | 'chaser'
-/** Zero-based tick actions, in arrival order. */
+/**
+ * Zero-based tick actions, in arrival order. Wire codes 0-3 in this order (see wire.ts). `S` (code 3) is reserved for
+ * rules 9 sets and recording v4; the simulation does not read it yet.
+ */
 export type Action = 'L' | 'R' | 'J' | 'S'
 /** Equipment and behaviour choices. */
 export type Slot = 'cap' | 'outfit' | 'shoes' | 'reaction' | 'dance'
-/** Portable input-only format. Result names the winning role. */
+/**
+ * Portable input-only format. Result names the winning role. Versions: 2 the straight course (standalone replay
+ * only), 3 a route set with rules <= 8, 4 a route set with rules >= 9 (same wire as 3).
+ */
 export interface RunRecording {
-  v: 2 | 3
+  v: 2 | 3 | 4
   setId?: string
   /** Course generator revision the run was played on. Absent means revision 1 (gameplay v2 before varied cash). */
   course?: number

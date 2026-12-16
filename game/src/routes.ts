@@ -249,6 +249,12 @@ sets.register({
   pressure: pressure7,
   pilot: pilot8,
 })
+/**
+ * city-9 (not released, not current): city-8's data (weights, edge, pressure, stage table, autopilot table) plus
+ * rules 9. Rules 9 has no behaviour of its own yet; its runs are recording v4 (see `create` and `validate`), whose
+ * input `S` (wire code 3) the simulation will read on rules 9 only. New runs and scripted recordings stay on `current`.
+ */
+sets.register({ ...sets.get('city-8'), id: 'city-9', rules: 9 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-8'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
