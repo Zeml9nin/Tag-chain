@@ -31,7 +31,6 @@ export const config = {
   /** Rules 5: share of blocking rows a runner on autopilot runs into on purpose (seeded per row). */
   autopilotMiss: 0.35,
   frameLimit: 0.1,
-  camera: { cooldown: 5, duration: 1.6, slow: 0.25 },
   rating: 1000,
   swipe: 22,
   maxPixelRatio: 1.6,
