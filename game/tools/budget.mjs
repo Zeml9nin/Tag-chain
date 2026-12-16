@@ -20,6 +20,7 @@ const limits = {
   firstPhoto: 1.8 * MB,
   site: 10 * MB,
   textureMemory: 64 * MB,
+  maxTextureMemory: 112 * MB,
   tiling: 512,
   atlas: 1024,
   normals: 2,
@@ -48,9 +49,30 @@ const themeImages = [
 const characterImages = ['runner', 'chaser', 'cast', 'faces', 'cloth', 'seq-caught-1', 'seq-caught-2', 'seq-caught-3']
 /** Max-tier characters (src/visual/humans, built by tools/make-humans.mjs): atlases up to 2048 px, plus their .bin meshes. */
 const maxImages = ['runner', 'chaser', 'grandmother', 'woman'].flatMap((n) => ['mh-' + n, 'mh-' + n + '_n'])
+/** Medium-tier copies of the two heroes' atlases (colour 1024, normals 512): checked against the 1024 atlas cap. */
+const mediumHeroImages = ['runner', 'chaser'].flatMap((n) => ['mh-' + n + '-1k', 'mh-' + n + '_n-512'])
 const atlases = ['faces', 'facades', 'props', 'skyline', 'runner', 'chaser', 'courtyard', 'park', 'underpass']
 /** Runtime textures made in code on the photo tiers: blob shadow 64x64 and a 64 px PMREM environment (upper bound). */
 const runtimeTextures = 1 * MB
+/** The chaser's pixel pattern (mh.ts `camo`): a 512 px RGBA8 DataTexture with mipmaps, made at load on medium and max. */
+const camo = (512 * 512 * 4 * 4) / 3
+/**
+ * Images each tier really requests (F16: the Chromium pass fails when a page requests an image missing here, or
+ * never requests one listed here). Street: skins/kyiv.ts load(); figures: skins/people.ts look() (faces shared);
+ * route sheets: main.ts title() and scenery.ts prepare(); max only: kyiv.ts extras() normal maps; heroes: visual/mh.ts
+ * humanFiles(). Props, junction, seq-caught-*, grandmother and woman are shipped but loaded by no tier of the game:
+ * they keep their size and transfer checks and stay out of the memory sums.
+ */
+const street = ['asphalt', 'paving', 'facades', 'skyline', 'cash', 'cast', 'faces']
+const figures = ['runner', 'chaser', 'cloth']
+const sheets = ['shops', 'courtyard', 'park', 'underpass']
+const loads = {
+  lite: [],
+  medium: [...street, ...figures, ...sheets, ...mediumHeroImages],
+  max: [...street, ...figures, ...sheets, 'asphalt_n', 'paving_n', ...maxImages.filter((n) => /^mh-(runner|chaser)/.test(n))],
+}
+/** Hero meshes each tier fetches (the same .bin on medium and max). */
+const loadsMeshes = { lite: [], medium: ['mh-runner', 'mh-chaser'], max: ['mh-runner', 'mh-chaser'] }
 
 const failures = []
 const rows = []
@@ -89,7 +111,7 @@ const characterChunks = lazy(/skins\/people\.ts$/).filter((k) => !themeChunks.in
 const assets = readdirSync(join(dist, 'assets'))
 const imageName = (f) => basename(f).replace(/-[\w-]{8}\.(webp|avif)$/, '')
 const images = assets.filter((f) => /\.(webp|avif)$/.test(f))
-const unknown = images.filter((f) => ![...themeImages, ...characterImages, ...maxImages].includes(imageName(f)))
+const unknown = images.filter((f) => ![...themeImages, ...characterImages, ...maxImages, ...mediumHeroImages].includes(imageName(f)))
 if (unknown.length) failures.push(`Unclassified images: ${unknown.join(', ')}`)
 /** Worst case per image: the larger of its WebP and AVIF files (the browser downloads one). */
 function imageBytes(names) {
@@ -102,8 +124,25 @@ function imageBytes(names) {
 const jsBytes = (keys) => keys.reduce((s, k) => s + gz(manifest[k].file), 0)
 const theme = jsBytes(themeChunks) + imageBytes(themeImages)
 const characters = jsBytes(characterChunks) + imageBytes(characterImages)
-const maxCharacters = imageBytes(maxImages) + assets.filter((f) => /^mh-[\w-]+\.bin$/.test(f)).reduce((s, f) => s + size(join('assets', f)), 0)
+const meshFiles = assets.filter((f) => /^mh-[\w-]+\.bin$/.test(f))
+const meshBytes = (names) =>
+  names.reduce((sum, n) => {
+    const file = meshFiles.find((f) => f.replace(/-[\w-]{8}\.bin$/, '') === n)
+    if (!file) failures.push(`Missing mesh ${n}`)
+    return sum + (file ? size(join('assets', file)) : 0)
+  }, 0)
+// Every shipped MakeHuman file (both atlas sizes of the heroes, the two lookdev figures, all meshes).
+const maxCharacters = imageBytes([...maxImages, ...mediumHeroImages]) + meshFiles.reduce((s, f) => s + size(join('assets', f)), 0)
 check('Max-tier characters, transferred', maxCharacters, limits.maxCharacters)
+/**
+ * Hero files in a tier's package. Medium: what it requests (the 1k/512 atlases and the two meshes). Max: every
+ * max-size MakeHuman atlas and every mesh, as before (the lookdev figures stay in, an upper bound).
+ */
+const heroPackage = {
+  lite: 0,
+  medium: imageBytes(mediumHeroImages) + meshBytes(loadsMeshes.medium),
+  max: imageBytes(maxImages) + meshFiles.reduce((s, f) => s + size(join('assets', f)), 0),
+}
 check('New gameplay art', imageBytes(['cash', 'shops', 'junction', 'faces', 'cloth']), 300 * KB)
 // Per route type photographic sheet, loaded the first time the type is needed.
 for (const t of ['shops', 'junction', 'courtyard', 'park', 'underpass']) check('Route sheet ' + t, imageBytes([t]), 80 * KB)
@@ -119,25 +158,65 @@ check(
   limits.site,
 )
 
-let memory = runtimeTextures
+/**
+ * Stored bytes of one shipped image file on the GPU, in true bytes per format, with mipmaps (4/3). WebP and AVIF
+ * decode to RGBA8: 4 bytes per pixel. Any other format fails until it has a rule (a .ktx2 header reader lands with
+ * the KTX2 step, if it lands).
+ */
+const dims = new Map()
+async function pixels(file) {
+  if (!dims.has(file)) dims.set(file, await sharp(join(dist, 'assets', file)).metadata())
+  return dims.get(file)
+}
+async function gpuBytes(file) {
+  if (!/\.(webp|avif)$/.test(file)) throw Error(`gpuBytes: no rule for ${file}`)
+  const { width, height } = await pixels(file)
+  return (width * height * 4 * 4) / 3
+}
+/** Worst case per image name: the larger of its WebP and AVIF on the GPU (the browser keeps one). */
+async function nameGpu(n) {
+  let most = 0
+  for (const f of images.filter((f) => imageName(f) === n)) most = Math.max(most, await gpuBytes(f))
+  if (!most && !failures.includes(`Missing image ${n}`)) failures.push(`Missing image ${n}`)
+  return most
+}
+/** Decoded images a tier keeps on the CPU (kit.ts and mh.ts caches hold the decoded image): RGBA8, no mipmaps. */
+const cpuBytes = async (n) => ((await nameGpu(n)) * 3) / 4
+const realGpu = {},
+  cpuHeld = {}
+for (const [tier, names] of Object.entries(loads)) {
+  let gpu = runtimeTextures + (tier === 'lite' ? 0 : camo),
+    cpu = runtimeTextures + (tier === 'lite' ? 0 : (camo * 3) / 4)
+  for (const n of names) {
+    gpu += await nameGpu(n)
+    cpu += await cpuBytes(n)
+  }
+  realGpu[tier] = gpu
+  cpuHeld[tier] = cpu
+}
 let normals = 0
 for (const n of [...themeImages, ...characterImages]) {
-  const file = images.find((f) => imageName(f) === n && f.endsWith('.webp'))
-  const { width, height } = await sharp(join(dist, 'assets', file)).metadata()
-  memory += (width * height * 4 * 4) / 3
+  const { width, height } = await pixels(images.find((f) => imageName(f) === n && f.endsWith('.webp')))
   const cap = atlases.includes(n) ? limits.atlas : limits.tiling
   check(`Texture size ${n} (px)`, Math.max(width, height), cap, 'count')
   if (n.endsWith('_n')) normals++
 }
-let maxMemory = 0
 for (const n of maxImages) {
-  const file = images.find((f) => imageName(f) === n && f.endsWith('.webp'))
-  const { width, height } = await sharp(join(dist, 'assets', file)).metadata()
-  maxMemory += (width * height * 4 * 4) / 3
+  const { width, height } = await pixels(images.find((f) => imageName(f) === n && f.endsWith('.webp')))
   check(`Texture size ${n} (px)`, Math.max(width, height), limits.maxAtlas, 'count')
 }
-check('Decoded texture memory, medium tier (with mipmaps)', memory, limits.textureMemory)
+for (const n of mediumHeroImages) {
+  const { width, height } = await pixels(images.find((f) => imageName(f) === n && f.endsWith('.webp')))
+  check(`Texture size ${n} (px)`, Math.max(width, height), limits.atlas, 'count')
+}
+check('Decoded texture memory, medium tier (with mipmaps)', realGpu.medium, limits.textureMemory)
+check('Decoded texture memory, max (real)', realGpu.max, limits.maxTextureMemory)
 check('Normal maps', normals, limits.normals, 'count')
+// Printed, not enforced: every shipped image on the GPU at once, plus the pattern and runtime textures.
+let everything = runtimeTextures + camo
+for (const n of [...themeImages, ...characterImages, ...maxImages, ...mediumHeroImages]) everything += await nameGpu(n)
+rows.push({ budget: 'Worst case, all shipped (info, not enforced)', measured: `${(everything / KB).toFixed(1)} KB`, limit: '-', ok: 'info' })
+console.log('Real decoded texture memory per tier, MiB:', Object.entries(realGpu).map(([t, b]) => `${t} ${(b / MB).toFixed(2)}`).join(', '))
 
 const profiles = {
   lite: [0.5, 1, 64, 150, 15000, 30, 30],
@@ -147,8 +226,8 @@ const profiles = {
 for (const [tier, [first, whole, decoded]] of Object.entries(profiles)) {
   // The first painted menu uses only the static closure. Count both photo groups against either photo package.
   check(tier + ' first frame', criticalBytes, first * MB)
-  check(tier + ' package', criticalBytes + (tier === 'lite' ? 0 : theme + characters + maxCharacters), whole * MB)
-  check(tier + ' textures', (tier === 'lite' ? runtimeTextures : memory + maxMemory), decoded * MB)
+  check(tier + ' package', criticalBytes + (tier === 'lite' ? 0 : theme + characters + heroPackage[tier]), whole * MB)
+  check(tier + ' textures', realGpu[tier], decoded * MB)
 }
 if (!process.argv.includes('--static-only')) {
   const { chromium } = createRequire(import.meta.url)('playwright')
@@ -160,6 +239,12 @@ if (!process.argv.includes('--static-only')) {
       const page = await browser.newPage({ viewport: { width: 390, height: 780 } })
       const cdp = await page.context().newCDPSession(page)
       page.on('pageerror', (e) => failures.push(e.message))
+      // F16: every image file this page requests, by name (hash and format stripped), checked against `loads`.
+      const requested = new Set()
+      page.on('request', (r) => {
+        const path = new URL(r.url()).pathname
+        if (/\/assets\/[^/]+\.(webp|avif|ktx2)$/.test(path)) requested.add(imageName(path).replace(/\.ktx2$/, ''))
+      })
       await page.goto(server.resolvedUrls.local[0] + '?tier=' + tier + '&debug')
       await page.waitForFunction((t) => window.tagChain?.stats.tier === t, tier, { timeout: 60000 })
       console.log(
@@ -241,7 +326,7 @@ if (!process.argv.includes('--static-only')) {
       check(tier + ' live textures', max('textures'), 32, 'count')
       const live = await heap()
       // Include decoded CPU and GPU copies, plus a conservative allowance for geometry, buffers and compositor.
-      check(tier + ' estimated JS+GPU', live + 2 * (tier === 'lite' ? runtimeTextures : memory) + 32 * MB, ram * MB)
+      check(tier + ' estimated JS+GPU', live + realGpu[tier] + cpuHeld[tier] + 32 * MB, ram * MB)
       let warm = 0
       const warmup = 10
       for (let i = 1; i <= 50; i++) {
@@ -262,6 +347,15 @@ if (!process.argv.includes('--static-only')) {
       console.log(tier, '50 runs bytes after GC (' + warmup + ',50)', warm, after)
       check(tier + ' retained growth after warmup', after - warm, MB)
       check(tier + ' residual canvases', await page.locator('canvas').count(), 0, 'count')
+      // After the 50 runs every listed image has had its chance to load (route sheets, max extras).
+      const want = new Set(loads[tier])
+      const extra = [...requested].filter((n) => !want.has(n)).sort()
+      const never = loads[tier].filter((n) => !requested.has(n))
+      console.log(tier, 'requested images:', [...requested].sort().join(' ') || '(none)')
+      check(tier + ' requested images missing from loads', extra.length, 0, 'count')
+      check(tier + ' listed images never requested', never.length, 0, 'count')
+      if (extra.length) failures.push(`${tier} requested but not in loads: ${extra.join(', ')}`)
+      if (never.length) failures.push(`${tier} in loads but never requested: ${never.join(', ')}`)
       await page.close()
     }
   } finally {
