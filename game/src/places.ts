@@ -202,6 +202,39 @@ places.register({
   eye: 2.5,
   walk: [3.55, 3.55],
 })
+/**
+ * Colour grade and haze per place (G6), one entry per place: a multiplier on the tier's tone-mapping exposure, and a
+ * haze colour with its share of the open-sky fog colour. The neutral entry `{ exposure: 1, haze: 0xffffff, mix: 0 }`
+ * is the look before v4. Revert: set `tuned` to false (every place neutral again).
+ */
+export interface Grade {
+  exposure: number
+  haze: number
+  mix: number
+}
+const tuned = true
+const same: Grade = { exposure: 1, haze: 0xffffff, mix: 0 }
+/** The grade table: every place id has an entry (tests/lamps-grade.test.ts). */
+export const grades: Record<string, Grade> = {
+  street: same,
+  pavement: same,
+  crossing: same,
+  turn: same,
+  // The yard sits in the shade of its houses: a touch darker and warmer air.
+  courtyard: { exposure: 0.97, haze: 0xe8d6bc, mix: 0.06 },
+  // Open green: a touch brighter and greener air.
+  park: { exposure: 1.03, haze: 0xd4ead2, mix: 0.08 },
+  underpass: same,
+  arcade: same,
+  'underpass-turn': same,
+  concourse: same,
+  'metro-down': same,
+  station: same,
+  'metro-tunnel': same,
+  'metro-up': same,
+}
+/** Grade of a place id (neutral for an id without an entry, or with `tuned` off). */
+export const gradeOf = (id: string): Grade => (tuned && grades[id]) || same
 /** Walking surface height at the start of a place's section. */
 export const head = (p: Place) => p.ends?.[0] ?? p.level
 /** Walking surface height at the end of a place's section. */
