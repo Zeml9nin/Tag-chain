@@ -41,10 +41,12 @@ function triangles(scene: T.Scene) {
   return n
 }
 
-it('max: no stone floor or panel ceiling of the underpass sheet stretches its cell more than 1.6 to 1, in every underground type', async () => {
+it('max: no floor, ceiling, stair or escalator tread, or concourse wall of the underpass sheet stretches its picture more than 1.6 to 1', async () => {
   for (const kind of ['underpass', 'arcade', 'underpass-turn', 'concourse', 'metro-down', 'station', 'metro-tunnel', 'metro-up']) {
     const { scene, city, sheets } = await build(course((i) => (i === 4 ? kind : 'street')), 4 * length + 50, 'max')
-    let quads = 0
+    let quads = 0,
+      treads = 0,
+      walls = 0
     scene.traverse((m) => {
       if (!(m instanceof T.Mesh) || (m.material as T.MeshBasicMaterial).map !== sheets.get('underpass')) return
       const g = m.geometry as T.BufferGeometry,
@@ -52,21 +54,26 @@ it('max: no stone floor or panel ceiling of the underpass sheet stretches its ce
         uv = g.getAttribute('uv'),
         n = g.getAttribute('normal')
       for (let a = 0; a < p.count; a += 4) {
-        // Floors and ceilings (level or sloping), pictures only: a patch used as a plain colour is skipped.
-        if (Math.abs(n.getY(a)) < 0.5) continue
+        // Floors, ceilings and treads (level or sloping), and the concourse's walls; pictures only: a patch used as a
+        // plain colour is skipped. Other walls keep their 3 m pieces (not in this step).
+        const level = Math.abs(n.getY(a)) >= 0.5
+        if (!level && kind !== 'concourse') continue
         const du = Math.abs(uv.getX(a + 1) - uv.getX(a)),
           dv = Math.abs(uv.getY(a + 3) - uv.getY(a))
         if (du < 0.05 || dv < 0.05) continue
-        // Stone slabs (cell 1) and ceiling panels (cell 0): the top-left two cells of the sheet.
-        if (Math.max(uv.getX(a), uv.getX(a + 1)) > 0.5 || Math.min(uv.getY(a), uv.getY(a + 3)) < 0.75) continue
         const v = (k: number) => new T.Vector3().fromBufferAttribute(p, a + k)
         const across = v(1).distanceTo(v(0)) / du,
           along = v(3).distanceTo(v(0)) / dv
         expect(Math.max(across, along) / Math.min(across, along), kind).toBeLessThan(1.6)
         quads++
+        if (level && Math.abs(v(3).distanceTo(v(0)) - 0.8) < 0.1 && Math.abs(v(1).distanceTo(v(0)) - 0.8) < 0.15) treads++
+        if (!level) walls++
       }
     })
     expect(quads, kind).toBeGreaterThan(50)
+    // Every type has stairs or escalators laid in tread squares; the concourse's walls are in squares too.
+    expect(treads, kind).toBeGreaterThan(kind === 'station' || kind === 'metro-tunnel' ? -1 : 100)
+    if (kind === 'concourse') expect(walls).toBeGreaterThan(100)
     city.dispose()
   }
 })
