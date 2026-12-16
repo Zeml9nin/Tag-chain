@@ -37,3 +37,55 @@ export const config = {
 } as const
 /** Fixed run limit. */
 export const capTicks = config.hz * 60 * config.maxMinutes
+/**
+ * Rules 9 dash law: one meter per actor (integer energy 0..`max`) and the role's move on input `S` (runner sprint,
+ * chaser lunge), close-call combos and the bundle value by combo. Every rule reads only the actor's own state, its
+ * own inputs and the route, except the lunge's legality and its no-overtake clamp, which read the runner (rules 9,
+ * docs/overhaul-v4/plan.md S4, F2-F4). Design values (docs/overhaul-v4/prior/plan-gameplay.md (a)); a set carries
+ * them as `RouteSet.dash`, so balance `--try '{"dash":{...}}'` can tune them per set before the set is released.
+ */
+export interface DashLaw {
+  /** Meter capacity. */
+  readonly max: number
+  /** Meter at the run's start. */
+  readonly start: number
+  /** Fill law: +1 energy on every tick that is a multiple of `fill` (60 Hz: 10 per second, full from empty in 100 s). */
+  readonly fill: number
+  /** Runner sprint: energy cost, extra metres per second, active ticks. A hit ends it. */
+  readonly sprint: { readonly cost: number; readonly speed: number; readonly ticks: number }
+  /**
+   * Chaser lunge: energy cost, extra metres per second, active ticks, the largest gap in the same lane that allows it
+   * (else the press is a free no-op), then `recover` ticks at `slow` metres per second less unless a touch (bribe)
+   * or a hit ended the lunge.
+   */
+  readonly lunge: {
+    readonly cost: number
+    readonly speed: number
+    readonly ticks: number
+    readonly range: number
+    readonly recover: number
+    readonly slow: number
+  }
+  /** Close call: own lane change at most this many ticks before passing a blocking row in an adjacent lane. */
+  readonly close: number
+  /** A combo ends this many ticks after its last close call. */
+  readonly combo: number
+  /** Energy per close call (both roles) and per bundle taken (runner). */
+  readonly closeEnergy: number
+  readonly cashEnergy: number
+  /** Bundle value by combo (index = combo, the last entry for every higher combo). */
+  readonly values: readonly number[]
+}
+/** Rules 9 dash law of city-9 (see `DashLaw`). Unreleased: S5 tunes it, S12 freezes it with the set. */
+export const dash9: DashLaw = {
+  max: 1000,
+  start: 0,
+  fill: 6,
+  sprint: { cost: 1000, speed: 2.5, ticks: 72 },
+  lunge: { cost: 600, speed: 4, ticks: 24, range: 2.7, recover: 36, slow: 2 },
+  close: 30,
+  combo: 240,
+  closeEnergy: 100,
+  cashEnergy: 250,
+  values: [100, 150, 150, 200],
+}
