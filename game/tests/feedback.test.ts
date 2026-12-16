@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bestKey, clock, popScale, readBest, recordBest, Row, Streak } from '../src/feedback'
+import { bestKey, clock, closeCall, closeTicks, popScale, readBest, recordBest, Row, Streak } from '../src/feedback'
 import { cashRow } from '../src/audio/sfx'
 import { strings } from '../src/strings'
 
@@ -71,4 +71,13 @@ it('has the feedback copy in both languages without banned words', () => {
     }
   expect(strings.uk.newBest).toBe('Новий рекорд')
   expect(strings.en.closeCall).toBe('Close!')
+})
+
+it('a near miss is a close call only within half a second of the player steering', () => {
+  expect(closeTicks).toBe(30)
+  expect(closeCall(100, 100)).toBe(true)
+  expect(closeCall(130, 100)).toBe(true)
+  expect(closeCall(131, 100)).toBe(false)
+  // No input yet in the run: passing beside an obstacle is not a close call.
+  expect(closeCall(5, -Infinity)).toBe(false)
 })

@@ -59,3 +59,10 @@ export class Row {
 }
 /** Size of the "+$N" pop for its place in a row: grows 8% per pickup, at most 1.4. */
 export const popScale = (row: number) => Math.min(1.4, 1 + 0.08 * Math.max(0, row))
+/** A near miss counts as a close call only when the player steered within this many ticks before it (0.5 s at 60 Hz). */
+export const closeTicks = 30
+/**
+ * Whether a near miss at `tick` is a close call: the local player's last input was at most `closeTicks` earlier.
+ * Passing beside an obstacle without steering is not one (the simulation reports every such pass as a near miss).
+ */
+export const closeCall = (tick: number, acted: number) => tick - acted <= closeTicks

@@ -8,6 +8,9 @@ result screen. View layer only (`game/src/ui.ts`, `style.css`, `strings.ts`, `ma
   "New best" / "Новий рекорд" mark. Only a saved run counts.
 - Cash pop: "+$N" rises from the right end of the wallet line on a pickup and grows 8 % per pickup within 2 s (the sound's row window), up to 1.4×.
 - Near miss: "Close!" / "Близько!" on the left under the HUD, "x2", "x3" for near misses within 4 s of each other.
+  Only a late dodge counts (the player steered at most 0.5 s before passing beside the obstacle, `closeCall` in
+  `feedback.ts`): the simulation reports every pass beside an obstacle, about 17 a minute. The captures below were
+  made before this rule, with the autopilot playing, so they show the label on every pass.
 - Hit kick: a 160 ms decaying shake of the canvas (CSS transform through Web Animations, camera untouched).
 - Bribe: the wallet line flashes red (runner) or green (chaser) next to the existing notice.
 - `prefers-reduced-motion`: no kick, the pop and the label only fade (no movement or scaling).

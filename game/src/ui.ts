@@ -9,7 +9,7 @@ import { musicOn, setMusic, toggleMusic } from './audio/control'
 import { canVibrate, haptics, hapticsOn, setHaptics } from './haptics'
 import { sfx } from './audio/sfx'
 import { Hints, hintsDue, markHints, resetHints } from './hints'
-import { clock, popScale, readBest, recordBest, Row, Streak } from './feedback'
+import { clock, closeCall, popScale, readBest, recordBest, Row, Streak } from './feedback'
 const main = document.querySelector('main')!
 let lang: Lang = navigator.language.startsWith('uk') ? 'uk' : 'en'
 function button(selector: string, fn: () => void) {
@@ -172,7 +172,8 @@ export function hud(bus: Bus, role: Role) {
   const row = new Row(),
     streak = new Streak()
   let wallet = -1,
-    hit = false
+    hit = false,
+    actedAt = -Infinity
   const pop = (amount: number) => {
     const node = pops.pop() ?? document.createElement('b')
     node.className = 'pop'
@@ -216,7 +217,8 @@ export function hud(bus: Bus, role: Role) {
   })
   // This role's near miss: a short label at the left, x2, x3 while they keep coming within 4 s.
   bus.on('nearMiss', (who) => {
-    if (who !== role) return
+    // Only a late dodge is a close call: the simulation reports every pass beside an obstacle as a near miss.
+    if (who !== role || !closeCall(tick, actedAt)) return
     run.near++
     const n = streak.hit(tick)
     near.textContent = s.closeCall + (n > 1 ? ' x' + n : '')
@@ -273,6 +275,7 @@ export function hud(bus: Bus, role: Role) {
     showHint(-1)
   })
   return () => {
+    actedAt = tick
     if (!hint) return
     hints.acted()
     showHint(hints.at(tick))
