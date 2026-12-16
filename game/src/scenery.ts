@@ -4,7 +4,7 @@ import { length, Route, type Section } from './routes'
 import { head, metroFloor, metroGround, places, stairs, steps, stepped, tail } from './places'
 import type { Tier, StreetLook } from './look'
 import { Mesher, type UV } from './skins/kit'
-import { concourseBay, concourseColumns, concourseFirst, shopStart, shopUnit, stairWidth, undergroundFixtures, undergroundKinds, type Fixture } from './visual/underground'
+import { concourseBay, concourseColumns, concourseFirst, shopStart, shopUnit, stairWidth, stationEdge, trainPlan, undergroundFixtures, undergroundKinds, type Fixture } from './visual/underground'
 type V = [number, number, number]
 /** Order the lower corners as seen from the street. Increasing U then always points screen-right. */
 export function shopWall(mesh: Mesher, a: V, b: V, height: number, reverse: boolean, uv: UV, tint: number) {
@@ -15,6 +15,11 @@ export function shopWall(mesh: Mesher, a: V, b: V, height: number, reverse: bool
 
 /** Metres of a section behind the run camera's section that the camera still sees (it stands 5.7 m behind the player). */
 export const unseen = 24
+/**
+ * Frame at the far mouth of a courtyard house's passage (medium and max): its half-width and the height of its lintel.
+ * Wider than the outer lane with a parked car in it, higher than the run camera's eye.
+ */
+export const passage = { jamb: 3.75, lintel: 3.6 }
 /** Half-width of the carriageway (street, turn, crossing): parked cars stand between it and the lanes. */
 export const carriageway = 5.6
 /** Pavement: kerb on the left (road side) and the near facades on the right. */
@@ -168,7 +173,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         .detail(detail)
         .then((tex) => {
           // Park and courtyard floors are seen at a grazing angle: filter them like the street's asphalt (light.ts).
-          if (detail === 'park' || detail === 'courtyard') tex.anisotropy = 4
+          // So are the floors and ceilings underground (underpass sheet): at anisotropy 1 they smeared into streaks.
+          if (detail === 'park' || detail === 'courtyard' || detail === 'underpass') tex.anisotropy = 4
           mat.map = tex
           mat.needsUpdate = true
         })
@@ -277,19 +283,28 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       return [u, v, u + 0.242 * rx, v + 0.242 * ry]
     }
     /**
-     * Flat ground of one sheet cell from x = l to r and d0 to d1 at height y, in squares of about `size` metres so the
+     * Ground of one sheet cell from x = l to r and d0 to d1 at height y, in squares of about `size` metres so the
      * cell keeps its proportions (one stretched quad smears it). Every other square is mirrored, so the edges between
-     * squares continue the picture instead of showing a seam.
+     * squares continue the picture instead of showing a seam. The piece may slope: y1 is its height at d1 (an
+     * escalator) and yr its height at r (a vault's side); both default to y (a level floor or ceiling).
      */
-    function tiled(mat: T.Material, l: number, r: number, d0: number, d1: number, y: number, size: number, n: number, tint = 0xffffff) {
-      const nx = Math.max(1, Math.round(Math.abs(r - l) / size)),
-        nd = Math.max(1, Math.round((d1 - d0) / size)),
+    function tiled(mat: T.Material, l: number, r: number, d0: number, d1: number, y: number, size: number, n: number, tint = 0xffffff, y1 = y, yr = y) {
+      const nx = Math.max(1, Math.round(Math.hypot(r - l, yr - y) / size)),
+        nd = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y) / size)),
         [u0, v0, u1, v1] = cell(n)
+      const at = (i: number, k: number): V =>
+        point(l + ((r - l) * i) / nx, y + ((yr - y) * i) / nx + ((y1 - y) * k) / nd, d0 + ((d1 - d0) * k) / nd)
       for (let i = 0; i < nx; i++)
         for (let k = 0; k < nd; k++)
-          flat(mat, l + ((r - l) * i) / nx, l + ((r - l) * (i + 1)) / nx, d0 + ((d1 - d0) * k) / nd, d0 + ((d1 - d0) * (k + 1)) / nd, y, tint,
-            [i % 2 ? u1 : u0, k % 2 ? v1 : v0, i % 2 ? u0 : u1, k % 2 ? v0 : v1])
+          mesh(mat).quad(at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1), [i % 2 ? u1 : u0, k % 2 ? v1 : v0, i % 2 ? u0 : u1, k % 2 ? v0 : v1], tint)
     }
+    /**
+     * Underground floors and ceilings (underpass sheet, medium and max) in mirrored squares of this size: stone slabs
+     * (cell 1) underfoot, tiled panels (cell 0) overhead. One cell per 3 m piece across the whole bore smeared.
+     */
+    const slab = 1.5,
+      stone = 1,
+      panel = 0
     /** A 12 m block of facades at x, floors of 4 m up to height h; ground floor from the shops sheet if asked. */
     function facade(x: number, d: number, span: number, h: number, j: number, shops = false) {
       tiles?.roof(x, d, span, h)
@@ -501,8 +516,11 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         const d = start + j,
           e = Math.min(to, d + 3)
         // Polished floor and a tiled ceiling, in slabs about as wide as they are long.
-        for (let x = -w; x < w - 0.01; x += w / 2) flat(under ?? paint, x, x + w / 2, d, e, floor, under ? 0xf2f3f6 : 0xa9adb3, tile(1))
-        for (const [l, r] of [[-w, -1.9], [-1.9, 1.9], [1.9, w]]) flat(under ?? shade, l, r, d, e, top, under ? 0xd8dde4 : 0xc6cad0, tile(0))
+        if (under) tiled(under, -w, w, d, e, floor, slab, stone, 0xf2f3f6)
+        else for (let x = -w; x < w - 0.01; x += w / 2) flat(paint, x, x + w / 2, d, e, floor, 0xa9adb3)
+        for (const [l, r] of [[-w, -1.9], [-1.9, 1.9], [1.9, w]])
+          if (under) tiled(under, l, r, d, e, top, slab, panel, 0xd8dde4)
+          else flat(shade, l, r, d, e, top, 0xc6cad0)
         for (const x of [-1.7, 1.7]) flat(glow, x - 0.09, x + 0.09, d + 0.25, e - 0.25, top - 0.02, 0xeef5ff)
         tiles?.patch(-2.9, d, 2.9, e, 0.66)
         if (j % 6 === 2) tiles?.pool(0, d + 1.5, 2.6, 0.78)
@@ -555,13 +573,15 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let j = stairs; j < length - stairs; j += 3) {
         const d = start + j,
           e = Math.min(to, d + 3)
-        flat(under ?? paint, -w, w, d, e, floor, under ? 0xffffff : 0x7c7a78, tile(1))
+        if (under) tiled(under, -w, w, d, e, floor, slab, stone)
+        else flat(paint, -w, w, d, e, floor, 0x7c7a78)
         for (const x of [-w, w]) {
           side(under ?? shade, x, d, e, floor, floor + 1.4, under ? 0xb4d6c6 : 0x3f8a72, tile(0))
           side(paint, x - Math.sign(x) * 0.01, d, e, floor + 1.4, floor + 1.55, 0xc8962e)
           side(under ?? shade, x, d, e, floor + 1.55, top, under ? 0xeeeae0 : 0xd2cfc6, tile(0))
         }
-        flat(under ?? shade, -w, w, d, e, top, under ? 0xb0b0b8 : 0x6a6c72, tile(5))
+        if (under) tiled(under, -w, w, d, e, top, slab, panel, 0xb4b6bc)
+        else flat(shade, -w, w, d, e, top, 0x6a6c72)
         if (j % 6 === 2) {
           flat(glow, -0.75, 0.75, d + 1.2, d + 1.5, top - 0.02, 0xfff2d0)
           tiles?.pool(0, d + 1.35, 3)
@@ -596,13 +616,17 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let j = stairs; j < length - stairs; j += 3) {
         const d = start + j,
           e = Math.min(to, d + 3)
-        flat(under ?? paint, -band, band, d, e, floor, under ? 0xb4b0a8 : 0x8a8680, tile(1))
-        for (const k of [-1, 1]) flat(under ?? paint, k * band, k * w, d, e, floor, under ? 0xebe7df : 0xb8b4aa, tile(1))
+        if (under) tiled(under, -band, band, d, e, floor, slab, stone, 0xb4b0a8)
+        else flat(paint, -band, band, d, e, floor, 0x8a8680)
+        for (const k of [-1, 1])
+          if (under) tiled(under, k * band, k * w, d, e, floor, slab, stone, 0xebe7df)
+          else flat(paint, k * band, k * w, d, e, floor, 0xb8b4aa)
         for (const x of [-w, w]) {
           side(under ?? shade, x, d, e, floor, floor + 1.1, under ? 0x8c8478 : 0x6c645a, tile(5))
           side(under ?? shade, x, d, e, floor + 1.1, top, under ? 0xf2e8d4 : 0xd8ccb4, tile(5))
         }
-        for (let x = -w; x < w - 0.01; x += (2 * w) / 5) flat(under ?? shade, x, x + (2 * w) / 5, d, e, top, under ? 0xb4b8c0 : 0x7a7e86, tile(5))
+        if (under) tiled(under, -w, w, d, e, top, slab, panel, 0xc4c6cc)
+        else for (let x = -w; x < w - 0.01; x += (2 * w) / 5) flat(shade, x, x + (2 * w) / 5, d, e, top, 0x7a7e86)
         for (const x of lite ? [-2.1, 2.1] : [-2.1, 2.1, -5.9, 5.9]) flat(glow, x - 0.07, x + 0.07, d + 0.3, e - 0.3, top - 0.03, 0xf2f6ff)
       }
       for (let d = concourseFirst; d < length - stairs - 3; d += concourseBay) {
@@ -685,7 +709,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           const l1 = Math.min(length, l + 3)
           // Three escalators (stepped treads), metal decks between them, balustrades with a black handrail.
           for (const [x0, x1] of [[-3.3, -1.15], [-1.05, 1.05], [1.15, 3.3]])
-            slope(under ?? paint, x0, x1, l, l1, 0, under ? 0xc4c4c8 : 0x55585e, tile(4))
+            if (under) tiled(under, x0, x1, start + l, start + l1, at(l), slab, 4, 0xc4c4c8, at(l1))
+            else slope(paint, x0, x1, l, l1, 0, 0x55585e)
           for (const e of [-1, 1]) {
             slope(paint, e * 1.05, e * 1.15, l, l1, 0.03, 0xb8b4aa)
             wallAlong(shade, e * 3.3, l, l1, 0, 1.0, 0xc9c2b4)
@@ -693,7 +718,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             slope(paint, e * 3.42, e * w, l, l1, 0.95, 0xa8a092)
             wallAlong(under ?? shade, e * w, l, l1, 0.95, h, under ? 0xe8e4da : 0xd2cdc2, tile(0))
           }
-          slope(under ?? shade, -w, w, l, l1, h, under ? 0xb0b0b8 : 0x6a6c72, tile(5))
+          if (under) tiled(under, -w, w, start + l, start + l1, at(l) + h, slab, panel, 0xc4c6cc, at(l1) + h)
+          else slope(shade, -w, w, l, l1, h, 0x6a6c72)
           if (l % 6 === 3) {
             // Ring light across the tube, lamp posts on the outer decks, and their pools.
             slope(glow, -w + 0.3, w - 0.3, l + 1.4, l + 1.65, h - 0.02, 0xfff2d8)
@@ -723,7 +749,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         return
       }
       if (kind === 'station') {
-        const edge = 4.1,
+        const edge = stationEdge,
           pit = M - 1.1,
           P2 = 7.4,
           apex = M + 5.6,
@@ -733,7 +759,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           const d = start + l,
             e = d + 3
           // Island platform: polished floor, white line, yellow edge strip, the edge face down to the track bed.
-          for (const [x0, x1] of [[-edge, 0], [0, edge]]) flat(under ?? paint, x0, x1, d, e, M, under ? 0xeae6dc : 0xb8b4aa, tile(1))
+          if (under) tiled(under, -edge, edge, d, e, M, slab, stone, 0xeae6dc)
+          else for (const [x0, x1] of [[-edge, 0], [0, edge]]) flat(paint, x0, x1, d, e, M, 0xb8b4aa)
           for (const k of [-1, 1]) {
             flat(paint, k * 3.5, k * 3.6, d, e, M + 0.01, 0xf0ece4)
             flat(paint, k * 3.75, k * 4.08, d, e, M + 0.012, 0xf2c200)
@@ -742,8 +769,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             // Track wall: tiles, a band in the line colour, the vault springing above.
             side(under ?? shade, k * P2, d, e, pit, eave, under ? 0xd8d2c4 : 0xbcb4a4, tile(0))
             side(paint, k * (P2 - 0.01), d, e, M + 3.1, M + 3.45, lines[0])
-            mesh(under ?? shade).quad(point(k * P2, eave, d), point(k * 3.7, shoulder, d), point(k * 3.7, shoulder, e), point(k * P2, eave, e), tile(5) ?? [0, 0, 1, 1], under ? 0xc8c8cc : 0x7a7e86)
-            mesh(under ?? shade).quad(point(k * 3.7, shoulder, d), point(0, apex, d), point(0, apex, e), point(k * 3.7, shoulder, e), tile(5) ?? [0, 0, 1, 1], under ? 0xd0d0d4 : 0x82868e)
+            // The vault: tiled panels from the springing to the crown (ribs below).
+            if (under) {
+              tiled(under, k * P2, k * 3.7, d, e, eave, slab, panel, 0xd6d4ce, eave, shoulder)
+              tiled(under, k * 3.7, 0, d, e, shoulder, slab, panel, 0xdedcd6, shoulder, apex)
+            } else {
+              mesh(shade).quad(point(k * P2, eave, d), point(k * 3.7, shoulder, d), point(k * 3.7, shoulder, e), point(k * P2, eave, e), [0, 0, 1, 1], 0x7a7e86)
+              mesh(shade).quad(point(k * 3.7, shoulder, d), point(0, apex, d), point(0, apex, e), point(k * 3.7, shoulder, e), [0, 0, 1, 1], 0x82868e)
+            }
             flat(glow, k * 2.0 - 0.07, k * 2.0 + 0.07, d + 0.3, e - 0.3, M + 5.4, 0xf2f6ff)
           }
           // Sleepers under both tracks.
@@ -752,13 +785,24 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         }
         // Rails: two per track, in 12 m lengths.
         for (let l = 6; l < length; l += 12) for (const x of [-6.3, -4.8, 4.8, 6.3]) box(x, pit + 0.1, start + l, 0.07, 0.16, 12, 0x8a8c90)
-        // Ribs of the vault every 9 m, and name boards (plain, no lettering) on both track walls.
-        for (let l = 4.5; l < length; l += 9) {
+        // Ribs of the vault every 4.5 m (lite 9 m), and name boards (plain, no lettering) on both track walls.
+        for (let l = 4.5; l < length; l += lite ? 9 : 4.5) {
           box(0, apex - 0.12, start + l, 7.4, 0.22, 0.35, 0xcfc8ba)
           for (const k of [-1, 1]) box(k * 5.55, (shoulder + eave) / 2 - 0.1, start + l, 3.81, 0.22, 0.35, 0xcfc8ba, -k * Math.atan2(shoulder - eave, P2 - 3.7))
         }
         for (let l = 13.5; l < length; l += 27) for (const k of [-1, 1]) board(k * (P2 - 0.1), M + 2.2, start + l, 4.2)
         board(0, M + 4.3, start + 54, 3.4)
+        // A train standing at the platform over one track (a side per section), view only.
+        const side0 = s.index % 2 ? 1 : -1
+        for (const p of trainPlan(lite)) {
+          const mat = p.mat === 'glow' ? glow : p.mat === 'dark' ? paint : shade,
+            x0 = side0 * p.x0,
+            x1 = side0 * p.x1
+          if (p.kind === 'box') box((x0 + x1) / 2, M + (p.y0 + p.y1) / 2, start + (p.d0 + p.d1) / 2, p.x1 - p.x0, p.y1 - p.y0, p.d1 - p.d0, p.tint)
+          else if (p.kind === 'face') side(mat, x0, start + p.d0, start + p.d1, M + p.y0, M + p.y1, p.tint)
+          else if (p.kind === 'end') across(mat, x0, x1, start + p.d0, M + p.y0, M + p.y1, p.tint)
+          else mesh(mat).quad(point(x0, M + p.y0, start + p.d0), point(x1, M + p.y1, start + p.d0), point(x1, M + p.y1, start + p.d1), point(x0, M + p.y0, start + p.d1), [0, 0, 1, 1], p.tint)
+        }
         // Ends: walls round the neighbour's opening, and a dark tunnel mouth over each track.
         for (const [k, d] of [
           [-1, start],
@@ -782,13 +826,15 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let l = 0; l < length; l += 3) {
         const d = start + l,
           e = d + 3
-        flat(under ?? paint, -w, w, d, e, M, under ? 0xffffff : 0x7c7a78, tile(1))
+        if (under) tiled(under, -w, w, d, e, M, slab, stone)
+        else flat(paint, -w, w, d, e, M, 0x7c7a78)
         for (const x of [-w, w]) {
           side(under ?? shade, x, d, e, M, M + 1.3, under ? 0xe2b49c : 0xb8664a, tile(0))
           side(paint, x - Math.sign(x) * 0.01, d, e, M + 1.3, M + 1.42, lines[1])
           side(under ?? shade, x, d, e, M + 1.42, top, under ? 0xf0ece0 : 0xd8d2c4, tile(0))
         }
-        flat(under ?? shade, -w, w, d, e, top, under ? 0xb0b0b8 : 0x6a6c72, tile(5))
+        if (under) tiled(under, -w, w, d, e, top, slab, panel, 0xc4c6cc)
+        else flat(shade, -w, w, d, e, top, 0x6a6c72)
         if (l % 6 === 0) {
           flat(glow, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
           tiles?.pool(0, d + 0.9, 3, 0.55)
@@ -796,9 +842,26 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             const x = (e2 * width(route, d)) / 2
             flat(paint, x - 0.045, x + 0.045, d, e, M + 0.02, 0xf2d35a)
           }
+        } else if (under) {
+          // Ring frame clad in the tunnel's pale tiles (lit like its walls), the teal stripe round its posts and a
+          // lamp strip under its beam: a portal of the tunnel, not a dark hole.
+          const b = top - 0.24,
+            f = 0xd8cfc0,
+            // A patch inside one pale tile of the wall cell: the frame's plain glazed facing, never a stretched picture.
+            plain = cell(0, 0.05, 0.05)
+          for (const a of [d - 0.15, d + 0.15]) {
+            across(under, -w, w, a, b, top, f, plain)
+            for (const e2 of [-1, 1]) {
+              across(under, e2 * (w - 0.2), e2 * w, a, M, b, f, plain)
+              across(paint, e2 * (w - 0.2), e2 * w, a + (a < d ? -0.005 : 0.005), M + 1.3, M + 1.42, lines[1])
+            }
+          }
+          flat(under, -w, w, d - 0.15, d + 0.15, b, f, plain)
+          for (const e2 of [-1, 1]) side(under, e2 * (w - 0.2), d - 0.15, d + 0.15, M, b, f, plain)
+          flat(glow, -w + 0.3, w - 0.3, d - 0.04, d + 0.04, b - 0.005, 0xfff2d8)
         } else {
-          box(0, top - 0.12, d, 2 * w, 0.24, 0.3, 0x5a5048)
-          for (const e2 of [-1, 1]) box(e2 * (w - 0.1), M + 1.6, d, 0.2, 3.2, 0.3, 0x5a5048)
+          box(0, top - 0.12, d, 2 * w, 0.24, 0.3, 0x9a8e7e)
+          for (const e2 of [-1, 1]) box(e2 * (w - 0.1), M + 1.6, d, 0.2, 3.2, 0.3, 0x9a8e7e)
         }
       }
       for (const l of [18, 72]) board(0, top - 0.55, start + l, 2.8)
@@ -924,12 +987,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         for (let j = stairs; j < length - stairs; j += 3) {
           const d = start + j,
             e = Math.min(start + length - stairs, d + 3)
-          flat(sheet ?? paint, -w, w, d, e, floor, sheet ? 0xffffff : 0x7c7a78, sheet ? cell(1) : undefined)
+          if (sheet) tiled(sheet, -w, w, d, e, floor, slab, stone)
+          else flat(paint, -w, w, d, e, floor, 0x7c7a78)
           for (const x of [-w, w]) {
             side(sheet ?? shade, x, d, e, floor, floor + 1.4, sheet ? 0xd8d8e0 : 0x3f6f9a, sheet ? cell(0) : undefined)
             side(sheet ?? shade, x, d, e, floor + 1.4, top, sheet ? 0xe8e8ee : 0xc9cdd2, sheet ? cell(0) : undefined)
           }
-          flat(sheet ?? shade, -w, w, d, e, top, sheet ? 0xb0b0b8 : 0x6a6c72, sheet ? cell(5) : undefined)
+          if (sheet) tiled(sheet, -w, w, d, e, top, slab, panel, 0xb4b6bc)
+          else flat(shade, -w, w, d, e, top, 0x6a6c72)
           // Tube lights: unlit bright strips under the ceiling.
           if (j % 6 === 2) {
             flat(glow, -0.12, 0.12, d, d + 1.8, top - 0.02, 0xfff6dc)
@@ -1069,9 +1134,21 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
             for (let y = 4.4; y < top; y = Math.floor(y / 4) * 4 + 4)
               for (let k = 0; k < 2; k++) across(sheet, -4.6 + k * 4.6, k * 4.6, d, y, Math.floor(y / 4) * 4 + 4, 0xf2e8dc, cell(1, 1, y % 4 ? 0.9 : 1))
             box(0, top + 0.15, d, 17.4, 0.3, 1.4, 0x8a8078)
-            // The passage through the house: dark sides and soffit frame the daylight beyond.
-            for (const e of [-1, 1]) side(shade, e * 4.6, d - 0.8, d + 0.8, 0, 4.4, 0x77706a)
-            flat(shade, -4.6, 4.6, d - 0.8, d + 0.8, 4.4, 0x5e5852)
+            // The passage through the house: sides darker the deeper they go, a dark soffit and a shaded floor, and a
+            // narrower, lower frame at its far mouth, so from the yard it reads as a shaded passage with a small
+            // opening beyond (not one flat rectangle of fog). On the courtyard sheet (a patch of one cell as a plain
+            // colour) so the haze keeps it dark into the distance; the frame stays outside the lanes, cars and camera.
+            const far = gate ? 1 : -1,
+              mouth = d + far * 0.45,
+              dim = cell(1, 0.05, 0.05)
+            for (const e of [-1, 1]) {
+              side(sheet, e * 4.6, d - 0.8, d, 0, 4.4, gate ? 0x4a4540 : 0x2e2b28, dim)
+              side(sheet, e * 4.6, d, d + 0.8, 0, 4.4, gate ? 0x2e2b28 : 0x4a4540, dim)
+              across(sheet, e * passage.jamb, e * 4.6, mouth, 0, passage.lintel, 0x26231f, dim)
+            }
+            flat(sheet, -4.6, 4.6, d - 0.8, d + 0.8, 4.4, 0x221f1c, dim)
+            across(sheet, -4.6, 4.6, mouth, passage.lintel, 4.4, 0x26231f, dim)
+            flat(paint, -4.6, 4.6, d - 0.8, d + 0.8, 0.012, 0x4a4642)
           } else {
             tiles?.across(-8.5, 8.5, gate ? start + length : start, 16)
             for (const e of [-1, 1]) across(shade, e * 4.6, e * 8.5, d, 0, 16, 0xc8bba6)
