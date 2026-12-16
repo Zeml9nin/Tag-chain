@@ -337,8 +337,9 @@ export function render(
       for (const role of ['runner', 'chaser'] as const) {
         const old = models[role]
         old.root.removeFromParent()
-        // The street crowd keeps drawing with the shared faces and cloth sheets: do not drop them from the GPU.
-        release(old.root, retired, pedestrians ? [photo?.faces, looks.chaser?.cloth] : [])
+        // The crowd heads (title and run) keep drawing with the shared faces sheet, the street walkers also with the
+        // cloth sheet: do not drop them from the GPU (releaseScene frees them with the scene).
+        release(old.root, retired, [photo?.faces, pedestrians && looks.chaser?.cloth])
         pair[role].root.traverse((n) => n.layers.set(0))
         models[role] = pair[role]
         heroes.push(pair[role])
