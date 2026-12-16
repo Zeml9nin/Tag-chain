@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import * as T from 'three'
 import { humanFiles, source } from './mh'
 import { prefetchHeroes } from './hero'
 
@@ -8,17 +7,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Record the URLs mh.ts asks for, without a network or an image decoder. */
+/** Record the URLs mh.ts asks for, without a network or an image decoder (atlases are fetched as Blobs). */
 function record() {
   const fetched: string[] = [],
     images: string[] = []
   vi.stubGlobal('fetch', (u: string) => {
-    fetched.push(u)
-    return Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) })
-  })
-  vi.spyOn(T.ImageLoader.prototype, 'loadAsync').mockImplementation((u: string) => {
-    images.push(u)
-    return Promise.resolve({} as HTMLImageElement)
+    ;(u.endsWith('.webp') ? images : fetched).push(u)
+    return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)), blob: () => Promise.resolve(new Blob()) })
   })
   return { fetched, images }
 }

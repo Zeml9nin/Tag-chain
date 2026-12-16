@@ -26,10 +26,15 @@ export async function assetUrl(name: string) {
   if (!w) throw Error(name)
   return a && (await avifSupported()) ? a : w
 }
-const textures = new Map<string, Promise<T.Texture>>()
-/** Download a shipped image with byte progress and wrap it in a texture (cached across views). */
-export function texture(name: string, color = true, repeat = false) {
-  let pending = textures.get(name)
+/**
+ * Two caches (docs/overhaul-v4 S2): the compressed files stay for the page's life (`blob`), the decoded textures
+ * only for one run (`texture`, cleared by `endRun` when the run's view is disposed). A texture is decoded straight
+ * into an ImageBitmap that is closed once it is on the GPU, so no decoded copy of an image stays in memory.
+ */
+const blobs = new Map<string, Promise<Blob>>()
+/** Download a shipped image once per page, with byte progress (photo.ts `transfer`); the compressed bytes are kept. */
+export function blob(name: string) {
+  let pending = blobs.get(name)
   if (!pending) {
     transfer.set(name, { received: 0, expected: 0, done: false })
     pending = (async () => {
@@ -46,19 +51,129 @@ export function texture(name: string, color = true, repeat = false) {
         chunks.push(value)
         entry.received += value.length
       }
-      const image = new Image()
-      image.src = URL.createObjectURL(new Blob(chunks, { type: response.headers.get('content-type') ?? '' }))
-      await image.decode()
-      URL.revokeObjectURL(image.src)
       entry.done = true
-      const t = new T.Texture(image)
-      t.colorSpace = color ? T.SRGBColorSpace : T.NoColorSpace
-      if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping
-      t.needsUpdate = true
-      return t
+      return new Blob(chunks, { type: response.headers.get('content-type') ?? '' })
     })()
-    pending.catch(() => textures.delete(name))
-    textures.set(name, pending)
+    pending.catch(() => blobs.delete(name))
+    blobs.set(name, pending)
+  }
+  return pending
+}
+/** Start downloading a shipped image without decoding it (the menu fetches the run-only sheets this way). */
+export function prefetch(name: string) {
+  blob(name).catch(() => {})
+}
+/** Download a file by URL as a Blob (the hero atlases, kept by mh.ts). */
+export async function fetchBlob(url: string) {
+  const response = await fetch(url)
+  if (!response.ok) throw Error(`${response.status} ${url}`)
+  return response.blob()
+}
+/**
+ * Decode options, the same for colour and data textures. three 0.180 uploads every texture with
+ * UNPACK_COLORSPACE_CONVERSION none and unpremultiplied, and WebGL ignores the flip and premultiply unpack flags for
+ * an ImageBitmap: so the bitmap is decoded flipped, unpremultiplied and without colour conversion, and the texture
+ * says flipY false. tools/pixel-probe.mjs checks in Chromium that this gives the bytes of the old image path.
+ */
+export const bitmapOptions: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' }
+
+type Run = { textures: Map<string, Promise<T.Texture>>; live: Map<T.Texture, Blob> }
+/** This run's textures by name, and every bitmap texture decoded in it with its file (to decode it again). */
+let run: Run = { textures: new Map(), live: new Map() }
+/** The run's view is gone: forget its textures (the view disposes them) and close any bitmap never uploaded. */
+export function endRun() {
+  const ended = run
+  run = { textures: new Map(), live: new Map() }
+  for (const t of ended.live.keys()) {
+    const image = t.image as { close?: () => void } | null
+    if (image && typeof image.close === 'function') {
+      image.close()
+      t.image = closed(t, ended)
+    }
+  }
+}
+/**
+ * What a texture holds once its bitmap is closed: the size, and `complete` false so three skips the upload. three
+ * reads `complete` only when it has to upload the texture again (disposed and drawn again in the same run, a lost
+ * and restored context, a needsUpdate): then the image is decoded again from the kept file, once, and uploaded.
+ */
+function closed(t: T.Texture, owner: Run, width = 0, height = 0) {
+  let asked = false
+  return {
+    width,
+    height,
+    get complete() {
+      if (!asked && owner === run && owner.live.has(t)) {
+        asked = true
+        void bitmap(owner.live.get(t)!).then((b) => {
+          if (!b) return
+          if (owner !== run) return b.close()
+          arm(t, b, owner)
+          t.needsUpdate = true
+        })
+      }
+      return false
+    },
+  }
+}
+/** Put a bitmap in a texture and close it right after it is uploaded. */
+function arm(t: T.Texture, b: ImageBitmap, owner: Run) {
+  t.image = b
+  t.onUpdate = () => {
+    t.onUpdate = null
+    const { width, height } = b
+    b.close()
+    t.image = closed(t, owner, width, height)
+  }
+}
+/** Decode a file to an ImageBitmap with `bitmapOptions`; null when the browser has no createImageBitmap or refuses. */
+async function bitmap(file: Blob) {
+  if (typeof createImageBitmap !== 'function') return null
+  try {
+    return await createImageBitmap(file, bitmapOptions)
+  } catch {
+    return null
+  }
+}
+function setup(t: T.Texture, color: boolean, repeat: boolean) {
+  t.colorSpace = color ? T.SRGBColorSpace : T.NoColorSpace
+  if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping
+  t.needsUpdate = true
+  return t
+}
+/** The old path, kept as the fallback: an image element decoded from the file, flipped by WebGL at upload. */
+export async function imageTexture(file: Blob, color = true, repeat = false) {
+  const image = new Image()
+  const url = URL.createObjectURL(file)
+  image.src = url
+  try {
+    await image.decode()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+  return setup(new T.Texture(image), color, repeat)
+}
+/**
+ * A texture from a file for this run: an ImageBitmap (see `bitmapOptions`) closed after its upload, or the old
+ * image path when createImageBitmap is missing or throws (browsers that refuse an option).
+ */
+export async function fromBlob(file: Blob, color = true, repeat = false, owner = run) {
+  const b = await bitmap(file)
+  if (!b) return imageTexture(file, color, repeat)
+  const t = new T.Texture()
+  t.flipY = false
+  arm(t, b, owner)
+  owner.live.set(t, file)
+  return setup(t, color, repeat)
+}
+/** A shipped image as a texture, decoded once per run from the page's download (faces etc. are shared, uploaded once). */
+export function texture(name: string, color = true, repeat = false) {
+  const owner = run
+  let pending = owner.textures.get(name)
+  if (!pending) {
+    const made = blob(name).then((file) => fromBlob(file, color, repeat, owner))
+    made.catch(() => owner.textures.get(name) === made && owner.textures.delete(name))
+    owner.textures.set(name, (pending = made))
   }
   return pending
 }

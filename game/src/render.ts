@@ -11,7 +11,8 @@ import { lookBack } from './skins/poses'
 import { debug } from './debug'
 import { probe } from './probe'
 import type { Design, Model, Street, Tier } from './look'
-import type { Looks } from './photo'
+import { resetLooks, type Looks } from './photo'
+import { endRun } from './skins/kit'
 import type { initial, Item } from './simulation'
 import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
@@ -297,7 +298,7 @@ export function render(
     try {
       const [{ loadHeroes, prefetchHeroes }, { reflections, blobTexture }] = await Promise.all([import('./visual/hero'), import('./visual/light')])
       // Once per page, whatever happens to this render: the files land early and only once (see mh.ts `source`).
-      prefetchHeroes()
+      prefetchHeroes(tier)
       if (disposed) return
       const env = reflections(renderer),
         blob = blobTexture()
@@ -432,6 +433,9 @@ export function render(
     if (probe.renderer === renderer) probe.renderer = null
     window.removeEventListener('resize', resize)
     canvas.remove()
+    // Here and not in releaseScene (which may wait for the warm-up): the next view's loads start a fresh run cache.
+    endRun()
+    resetLooks()
     if (warming) void warming.then(releaseScene)
     else releaseScene()
   }

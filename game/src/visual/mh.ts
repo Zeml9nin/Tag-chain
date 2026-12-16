@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Pose, Tier } from '../look'
+import { fetchBlob, fromBlob } from '../skins/kit'
 import { pose, type Rig } from '../skins/poses'
 import { Gait, skeleton, styles, type BoneSpec, type Traits } from './gait'
 
@@ -222,10 +223,10 @@ function coverage(m: T.MeshStandardMaterial) {
 }
 
 /**
- * Downloaded and decoded files per figure, kept for the page's life: a new run builds its figure from them instead of
- * fetching and decoding the files again, so the swap is quick and runs do not pile up loads. Only read, never changed.
+ * Downloaded files per figure, kept compressed for the page's life: a new run decodes its figure's atlases from them
+ * (skins/kit.ts `fromBlob`) instead of fetching the files again, so the swap is quick and runs do not pile up loads.
  */
-const downloads = new Map<string, Promise<[ArrayBuffer, HTMLImageElement, HTMLImageElement]>>()
+const downloads = new Map<string, Promise<[ArrayBuffer, Blob, Blob]>>()
 /** Meshes per figure: the same file on every tier, so a tier change does not fetch it again. */
 const meshes = new Map<HumanName, Promise<ArrayBuffer>>()
 
@@ -242,7 +243,7 @@ export function humanFiles(name: HumanName, tier: Tier) {
   }
 }
 
-/** Download and decode a figure's files for a tier, once per page (cache key: name and tier). */
+/** Download a figure's files for a tier, once per page (cache key: name and tier). */
 export function source(name: HumanName, tier: Tier) {
   const key = name + ':' + tier
   let f = downloads.get(key)
@@ -254,8 +255,7 @@ export function source(name: HumanName, tier: Tier) {
       mesh.catch(() => meshes.delete(name))
       meshes.set(name, mesh)
     }
-    const loader = new T.ImageLoader()
-    f = Promise.all([mesh, loader.loadAsync(files.colour), loader.loadAsync(files.normals)])
+    f = Promise.all([mesh, fetchBlob(files.colour), fetchBlob(files.normals)])
     f.catch(() => downloads.delete(key))
     downloads.set(key, f)
   }
@@ -264,10 +264,8 @@ export function source(name: HumanName, tier: Tier) {
 
 export async function loadHuman(name: HumanName, anisotropy = 4, tier: Tier = 'medium') {
   const [buffer, colour, normals] = await source(name, tier)
-  const map = new T.Texture(colour),
-    normalMap = new T.Texture(normals)
-  map.needsUpdate = normalMap.needsUpdate = true
-  map.colorSpace = T.SRGBColorSpace
+  // Decoded for this figure only (closed after upload); dispose() below frees them with the figure.
+  const [map, normalMap] = await Promise.all([fromBlob(colour, true), fromBlob(normals, false)])
   map.anisotropy = anisotropy
   const d = decode(buffer)
   // Max tier: the richer index list when the file has one; medium: the first list.
