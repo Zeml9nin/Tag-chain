@@ -1,4 +1,4 @@
-import { config as c } from './config'
+import { config as c, dash9, type DashLaw } from './config'
 import { Registry } from './registry'
 import { content } from './content'
 import type { Item } from './world'
@@ -106,6 +106,8 @@ export interface RouteSet {
    * of blocking rows a runner on autopilot runs into on purpose (`bot.ts` `mistake`). Absent: `config.autopilotMiss`.
    */
   pilot?: readonly (readonly [number, number])[]
+  /** Rules 9: the dash law (meter, sprint, lunge, close-call combo, bundle value by combo; see `DashLaw`). */
+  dash?: DashLaw
 }
 /**
  * Rules 7: one stage of a run, from section `from` on (a runner at full speed passes about 6.1 sections a minute).
@@ -249,6 +251,13 @@ sets.register({
   pressure: pressure7,
   pilot: pilot8,
 })
+/**
+ * city-9 (not released, not current): city-8's data (weights, edge, pressure, stage table, autopilot table) plus
+ * rules 9 and its dash law (`dash9`): a meter per actor, input `S` (wire code 3, recording v4) sprints the runner or
+ * lunges the chaser, close calls build a combo that raises the bundle value (see `advance`). New runs and scripted
+ * recordings stay on `current`.
+ */
+sets.register({ ...sets.get('city-8'), id: 'city-9', rules: 9, dash: dash9 })
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-8'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
@@ -558,6 +567,8 @@ export class Route {
   readonly pressure?: { readonly rate: number; readonly cap: number }
   /** Rules 8: the autopilot runner's miss rate by run minute, if the set has one. */
   readonly pilot?: readonly (readonly [number, number])[]
+  /** Rules 9: the dash law, if the set has one (`advance` reads it). */
+  readonly dash?: DashLaw
   /** Make no future sections beyond the adjacent window. */
   constructor(
     readonly seed: number,
@@ -573,6 +584,7 @@ export class Route {
       this.pressure = sets.get(set).pressure
     }
     if (this.rules >= 8) this.pilot = sets.get(set).pilot
+    if (this.rules >= 9) this.dash = sets.get(set).dash
     this.focus(0)
   }
   /** Adjacent pairs use disjoint groups so a change is guaranteed without storing history. */
