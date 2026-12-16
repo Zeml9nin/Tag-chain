@@ -1,4 +1,4 @@
-import { config as c, dash9, type DashLaw } from './config'
+import { config as c, dash9, edge9, type DashLaw } from './config'
 import { Registry } from './registry'
 import { content } from './content'
 import type { Item } from './world'
@@ -252,12 +252,24 @@ sets.register({
   pilot: pilot8,
 })
 /**
- * city-9 (not released, not current): city-8's data (weights, edge, pressure, stage table, autopilot table) plus
- * rules 9 and its dash law (`dash9`): a meter per actor, input `S` (wire code 3, recording v4) sprints the runner or
- * lunges the chaser, close calls build a combo that raises the bundle value (see `advance`). New runs and scripted
- * recordings stay on `current`.
+ * city-9 (not released, not current): city-8's data (weights, pressure, stage table, autopilot table) plus rules 9,
+ * its dash law (`dash9`) and a higher chaser edge (`edge9`): a meter per actor, input `S` (wire code 3, recording v4)
+ * sprints the runner or lunges the chaser, close calls build a combo that raises the bundle value (see `advance`).
+ * Own copies of city-8's tables, so tuning city-9 never touches city-8. New runs and scripted recordings stay on
+ * `current`.
  */
-sets.register({ ...sets.get('city-8'), id: 'city-9', rules: 9, dash: dash9 })
+sets.register({
+  id: 'city-9',
+  weights: { ...c.route.weights3, crossing: 4, ...undergroundWeights },
+  rules: 9,
+  ambush: 0.3,
+  granny: 0.6,
+  stages: stages8.map((s) => ({ ...s, types: [...s.types] })),
+  edge: edge9,
+  pressure: { ...pressure7 },
+  pilot: pilot8.map(([m, v]) => [m, v] as const),
+  dash: dash9,
+})
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-8'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */
