@@ -86,7 +86,7 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
     <strong>${error ? s.error : s.name}</strong><div id="load" hidden><span></span></div></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
-    ${bests.length ? `<p class="records">${s.best}: ${bests.join(' · ')}</p>` : ''}<p>${help()}</p><div class="opts"><label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
+    ${bests.length ? `<p class="records">${s.best}: ${bests.join(' &middot; ')}</p>` : ''}<p>${help()}</p><div class="opts"><label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
     ${canVibrate() ? `<label><input type="checkbox" id="haptics" ${hapticsOn() ? 'checked' : ''}>${s.haptics}</label>` : ''}
     <button id="howto" type="button">${s.howto}</button></div>
     ${graphics ? graphicsControl(graphics) : ''}<p class="ver">v3.1 &middot; ${current}</p></footer>`
