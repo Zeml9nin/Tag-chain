@@ -5,7 +5,7 @@ result screen. View layer only (`game/src/ui.ts`, `style.css`, `strings.ts`, `ma
 
 - Result screen: run time (m:ss from the simulation's tick count at 60 Hz), bribes paid (runner) or taken (chaser),
   this role's near misses, and the best distance per role (`tag-chain.best.runner`, `tag-chain.best.chaser`) with a
-  "New best" / "Новий рекорд" mark. Only a saved run counts.
+  "New best" / "Новий рекорд" mark. Only a saved run counts. The menu shows the stored bests in one line under the role buttons.
 - Cash pop: "+$N" rises from the right end of the wallet line on a pickup and grows 8 % per pickup within 2 s (the sound's row window), up to 1.4×.
 - Near miss: "Close!" / "Близько!" on the left under the HUD, "x2", "x3" for near misses within 4 s of each other.
   Only a late dodge counts (the player steered at most 0.5 s before passing beside the obstacle, `closeCall` in

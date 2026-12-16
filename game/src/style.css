@@ -103,3 +103,4 @@ mark.best{display:inline-block;background:#ffdc2f;color:#101f42;padding:4px 10px
 .stats{display:flex;gap:8px;width:min(100%,420px);font-size:11px;color:#d0ddff;font-weight:400}
 .stats div{flex:1;background:#101f42b0;border-radius:10px;padding:6px 4px;line-height:1.2}
 .stats b{display:block;font:italic 900 20px Arial,sans-serif;color:#fff}
+.records{font-size:13px;color:#ffdc2f;margin:10px 0 0}

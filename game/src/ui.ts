@@ -75,13 +75,18 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
   const s = strings[lang]
   document.documentElement.lang = lang
   document.title = s.first + ' ' + s.second + s.dot + s.name
+  // Personal bests (set by the result screen), one line under the role buttons once a run has been saved.
+  const bests = (['runner', 'chaser'] as const)
+    .map((role) => [role === 'runner' ? s.runnerRole : s.chaserRole, readBest(localStorage, role)] as const)
+    .filter(([, m]) => m > 0)
+    .map(([name, m]) => `${name} ${m} ${s.m}`)
   main.innerHTML = `
     <header><b><i></i>${content.themes.get(home.theme).name[lang]}</b><button id="lang">${s.language}</button></header>
     <section><h1>${s.first} <em>${s.second}</em></h1>
     <strong>${error ? s.error : s.name}</strong><div id="load" hidden><span></span></div></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
-    <p>${help()}</p><div class="opts"><label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
+    ${bests.length ? `<p class="records">${s.best}: ${bests.join(' · ')}</p>` : ''}<p>${help()}</p><div class="opts"><label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
     ${canVibrate() ? `<label><input type="checkbox" id="haptics" ${hapticsOn() ? 'checked' : ''}>${s.haptics}</label>` : ''}
     <button id="howto" type="button">${s.howto}</button></div>
     ${graphics ? graphicsControl(graphics) : ''}<p class="ver">v3.1 &middot; ${current}</p></footer>`
