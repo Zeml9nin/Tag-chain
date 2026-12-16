@@ -286,17 +286,29 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
      * Ground of one sheet cell from x = l to r and d0 to d1 at height y, in squares of about `size` metres so the
      * cell keeps its proportions (one stretched quad smears it). Every other square is mirrored, so the edges between
      * squares continue the picture instead of showing a seam. The piece may slope: y1 is its height at d1 (an
-     * escalator) and yr its height at r (a vault's side); both default to y (a level floor or ceiling).
+     * escalator) and yr its height at r (a vault's side); both default to y (a level floor or ceiling); l = r with
+     * yr above y makes a wall. n is a cell or any rectangle of the sheet. `turn` lays the picture with its width along
+     * the path (a wall stands upright; escalator grooves run with the travel). `scatter` mirrors each square by a hash
+     * of where it lies instead of every other one, so one mark in the picture does not repeat as a stamp (the seams
+     * then fall on the slab joints of the stone cell).
      */
-    function tiled(mat: T.Material, l: number, r: number, d0: number, d1: number, y: number, size: number, n: number, tint = 0xffffff, y1 = y, yr = y) {
+    function tiled(mat: T.Material, l: number, r: number, d0: number, d1: number, y: number, size: number, n: number | UV, tint = 0xffffff, y1 = y, yr = y,
+      { turn = false, scatter = false } = {}) {
       const nx = Math.max(1, Math.round(Math.hypot(r - l, yr - y) / size)),
         nd = Math.max(1, Math.round(Math.hypot(d1 - d0, y1 - y) / size)),
-        [u0, v0, u1, v1] = cell(n)
+        [u0, v0, u1, v1] = typeof n === 'number' ? cell(n) : n
       const at = (i: number, k: number): V =>
         point(l + ((r - l) * i) / nx, y + ((yr - y) * i) / nx + ((y1 - y) * k) / nd, d0 + ((d1 - d0) * k) / nd)
       for (let i = 0; i < nx; i++)
-        for (let k = 0; k < nd; k++)
-          mesh(mat).quad(at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1), [i % 2 ? u1 : u0, k % 2 ? v1 : v0, i % 2 ? u0 : u1, k % 2 ? v0 : v1], tint)
+        for (let k = 0; k < nd; k++) {
+          // Mirror across (a) and along (b) the square's picture: alternating, or from a hash of its place.
+          const h = scatter ? Math.imul(Math.round(l + ((r - l) * (i + 0.5)) / nx) * 92821 + Math.round((d0 + ((d1 - d0) * (k + 0.5)) / nd) * 2) * 68917, 0x2c1b3c6d) >>> 0 : 0,
+            a = scatter ? (h >>> 7) & 1 : turn ? k % 2 : i % 2,
+            b = scatter ? (h >>> 11) & 1 : turn ? i % 2 : k % 2,
+            uv: UV = [a ? u1 : u0, b ? v1 : v0, a ? u0 : u1, b ? v0 : v1]
+          if (turn) mesh(mat).quad(at(i, k), at(i, k + 1), at(i + 1, k + 1), at(i + 1, k), uv, tint)
+          else mesh(mat).quad(at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1), uv, tint)
+        }
     }
     /**
      * Underground floors and ceilings (underpass sheet, medium and max) in mirrored squares of this size: stone slabs
@@ -304,7 +316,13 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
      */
     const slab = 1.5,
       stone = 1,
-      panel = 0
+      panel = 0,
+      /** Stair and escalator treads: squares of one tread's depth (0.8 m), stone on stairs, grooved metal (a patch of
+       * the shutter cell, its slats along the travel) on escalators. One stairs photo per tread smeared. */
+      tread = stairs / steps,
+      groove: UV = [0.5375, 0.5375, 0.7125, 0.675],
+      /** Stone floors: slabs mirrored by place, not every other one (see `tiled`). */
+      scattered = { scatter: true }
     /** A 12 m block of facades at x, floors of 4 m up to height h; ground floor from the shops sheet if asked. */
     function facade(x: number, d: number, span: number, h: number, j: number, shops = false) {
       tiles?.roof(x, d, span, h)
@@ -463,7 +481,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           [length - ((k + 1) * stairs) / steps, length - (k * stairs) / steps, true],
         ] as const) {
           const y = floor * stepped(up ? b - 0.01 : a + 0.01)
-          flat(under ?? paint, -sw, sw, start + a, start + b, y, under ? 0xffffff : 0x9a9690, tile(4))
+          if (under) tiled(under, -sw, sw, start + a, start + b, y, tread, stone, 0xd8d4cc)
+          else flat(paint, -sw, sw, start + a, start + b, y, 0x9a9690)
           const edge = up ? start + b : start + a,
             prev = floor * (k / steps)
           across(paint, -sw, sw, edge, y, prev, 0xd6d0c4)
@@ -516,7 +535,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         const d = start + j,
           e = Math.min(to, d + 3)
         // Polished floor and a tiled ceiling, in slabs about as wide as they are long.
-        if (under) tiled(under, -w, w, d, e, floor, slab, stone, 0xf2f3f6)
+        if (under) tiled(under, -w, w, d, e, floor, slab, stone, 0xf2f3f6, undefined, undefined, scattered)
         else for (let x = -w; x < w - 0.01; x += w / 2) flat(paint, x, x + w / 2, d, e, floor, 0xa9adb3)
         for (const [l, r] of [[-w, -1.9], [-1.9, 1.9], [1.9, w]])
           if (under) tiled(under, l, r, d, e, top, slab, panel, 0xd8dde4)
@@ -573,7 +592,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let j = stairs; j < length - stairs; j += 3) {
         const d = start + j,
           e = Math.min(to, d + 3)
-        if (under) tiled(under, -w, w, d, e, floor, slab, stone)
+        if (under) tiled(under, -w, w, d, e, floor, slab, stone, 0xffffff, undefined, undefined, scattered)
         else flat(paint, -w, w, d, e, floor, 0x7c7a78)
         for (const x of [-w, w]) {
           side(under ?? shade, x, d, e, floor, floor + 1.4, under ? 0xb4d6c6 : 0x3f8a72, tile(0))
@@ -616,14 +635,20 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let j = stairs; j < length - stairs; j += 3) {
         const d = start + j,
           e = Math.min(to, d + 3)
-        if (under) tiled(under, -band, band, d, e, floor, slab, stone, 0xb4b0a8)
+        if (under) tiled(under, -band, band, d, e, floor, slab, stone, 0xb4b0a8, undefined, undefined, scattered)
         else flat(paint, -band, band, d, e, floor, 0x8a8680)
         for (const k of [-1, 1])
-          if (under) tiled(under, k * band, k * w, d, e, floor, slab, stone, 0xebe7df)
+          if (under) tiled(under, k * band, k * w, d, e, floor, slab, stone, 0xebe7df, undefined, undefined, scattered)
           else flat(paint, k * band, k * w, d, e, floor, 0xb8b4aa)
         for (const x of [-w, w]) {
-          side(under ?? shade, x, d, e, floor, floor + 1.1, under ? 0x8c8478 : 0x6c645a, tile(5))
-          side(under ?? shade, x, d, e, floor + 1.1, top, under ? 0xf2e8d4 : 0xd8ccb4, tile(5))
+          // Stone facing in upright squares: a dark plinth, pale slabs above (lite: flat colours).
+          if (under) {
+            tiled(under, x, x, d, e, floor, 1.1, stone, 0x8c8478, floor, floor + 1.1, { turn: true })
+            tiled(under, x, x, d, e, floor + 1.1, slab, stone, 0xf2e8d4, floor + 1.1, top, { turn: true })
+          } else {
+            side(shade, x, d, e, floor, floor + 1.1, 0x6c645a)
+            side(shade, x, d, e, floor + 1.1, top, 0xd8ccb4)
+          }
         }
         if (under) tiled(under, -w, w, d, e, top, slab, panel, 0xc4c6cc)
         else for (let x = -w; x < w - 0.01; x += (2 * w) / 5) flat(shade, x, x + (2 * w) / 5, d, e, top, 0x7a7e86)
@@ -709,7 +734,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           const l1 = Math.min(length, l + 3)
           // Three escalators (stepped treads), metal decks between them, balustrades with a black handrail.
           for (const [x0, x1] of [[-3.3, -1.15], [-1.05, 1.05], [1.15, 3.3]])
-            if (under) tiled(under, x0, x1, start + l, start + l1, at(l), slab, 4, 0xc4c4c8, at(l1))
+            if (under) tiled(under, x0, x1, start + l, start + l1, at(l), tread, groove, 0xc4c6ca, at(l1), at(l), { turn: true })
             else slope(paint, x0, x1, l, l1, 0, 0x55585e)
           for (const e of [-1, 1]) {
             slope(paint, e * 1.05, e * 1.15, l, l1, 0.03, 0xb8b4aa)
@@ -759,7 +784,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           const d = start + l,
             e = d + 3
           // Island platform: polished floor, white line, yellow edge strip, the edge face down to the track bed.
-          if (under) tiled(under, -edge, edge, d, e, M, slab, stone, 0xeae6dc)
+          if (under) tiled(under, -edge, edge, d, e, M, slab, stone, 0xeae6dc, undefined, undefined, scattered)
           else for (const [x0, x1] of [[-edge, 0], [0, edge]]) flat(paint, x0, x1, d, e, M, 0xb8b4aa)
           for (const k of [-1, 1]) {
             flat(paint, k * 3.5, k * 3.6, d, e, M + 0.01, 0xf0ece4)
@@ -826,7 +851,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       for (let l = 0; l < length; l += 3) {
         const d = start + l,
           e = d + 3
-        if (under) tiled(under, -w, w, d, e, M, slab, stone)
+        if (under) tiled(under, -w, w, d, e, M, slab, stone, 0xffffff, undefined, undefined, scattered)
         else flat(paint, -w, w, d, e, M, 0x7c7a78)
         for (const x of [-w, w]) {
           side(under ?? shade, x, d, e, M, M + 1.3, under ? 0xe2b49c : 0xb8664a, tile(0))
@@ -958,14 +983,14 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         const w = place.walls[0],
           floor = place.floor,
           top = floor + place.ceiling
-        const tile = sheet ? cell(4) : undefined
         for (let k = 0; k < steps; k++) {
           for (const [a, b, up] of [
             [(k * stairs) / steps, ((k + 1) * stairs) / steps, false],
             [length - ((k + 1) * stairs) / steps, length - (k * stairs) / steps, true],
           ] as const) {
             const y = floor * stepped(up ? b - 0.01 : a + 0.01)
-            flat(sheet ?? paint, -w, w, start + a, start + b, y, sheet ? 0xffffff : 0x9a9690, tile)
+            if (sheet) tiled(sheet, -w, w, start + a, start + b, y, tread, stone, 0xd8d4cc)
+            else flat(paint, -w, w, start + a, start + b, y, 0x9a9690)
             const edge = up ? start + b : start + a,
               prev = floor * (k / steps)
             across(paint, -w, w, edge, y, prev, 0xd6d0c4)
@@ -987,7 +1012,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
         for (let j = stairs; j < length - stairs; j += 3) {
           const d = start + j,
             e = Math.min(start + length - stairs, d + 3)
-          if (sheet) tiled(sheet, -w, w, d, e, floor, slab, stone)
+          if (sheet) tiled(sheet, -w, w, d, e, floor, slab, stone, 0xffffff, undefined, undefined, scattered)
           else flat(paint, -w, w, d, e, floor, 0x7c7a78)
           for (const x of [-w, w]) {
             side(sheet ?? shade, x, d, e, floor, floor + 1.4, sheet ? 0xd8d8e0 : 0x3f6f9a, sheet ? cell(0) : undefined)
