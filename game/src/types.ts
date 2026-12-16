@@ -1,8 +1,8 @@
 /** A recording always keeps its author's role. */
 export type Role = 'runner' | 'chaser'
 /**
- * Zero-based tick actions, in arrival order. Wire codes 0-3 in this order (see wire.ts). `S` (code 3) is reserved for
- * rules 9 sets and recording v4; the simulation does not read it yet.
+ * Zero-based tick actions, in arrival order. Wire codes 0-3 in this order (see wire.ts). `S` (code 3), the dash (runner
+ * sprint, chaser lunge), exists on rules 9 sets and recording v4 only; the simulation ignores it on earlier rules.
  */
 export type Action = 'L' | 'R' | 'J' | 'S'
 /** Equipment and behaviour choices. */
@@ -43,7 +43,13 @@ export interface Events {
     taken: number
     hit: boolean
     tick: number
+    /** Rules 9 only (absent before): the local role's meter, combo and whether its sprint or lunge is active. */
+    energy?: number
+    combo?: number
+    dashing?: boolean
   }
+  /** Rules 9: a sprint (runner) or a lunge (chaser) started. */
+  dash: Role
   caught: undefined
   runEnded: Role
 }
@@ -57,6 +63,7 @@ export class Bus {
     distanceChanged: new Set(),
     caught: new Set(),
     runEnded: new Set(),
+    dash: new Set(),
   }
   /** Subscribe. Returns a function that unsubscribes. */
   on<K extends keyof Events>(name: K, callback: (event: Events[K]) => void) {

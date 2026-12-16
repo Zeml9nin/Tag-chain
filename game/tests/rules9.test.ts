@@ -1,9 +1,15 @@
 import { it, expect } from 'vitest'
-import { Route, sets, current } from '../src/routes'
-import { create, validate, migrate, versionFor, scriptedRecordings, LocalRecordingStore } from '../src/recordings'
+import { Route, sets, current, length } from '../src/routes'
+import { create, validate, migrate, versionFor, scriptedRecordings, opponent, LocalRecordingStore } from '../src/recordings'
 import { encode, unpack, alphabet } from '../src/wire'
 import { playback } from '../src/playback'
-import type { Action, RunRecording } from '../src/types'
+import { config as c, dash9 } from '../src/config'
+import { actor, advance, bundleValue, initial, step, type Actor } from '../src/simulation'
+import { autopilot } from '../src/bot'
+import { content } from '../src/content'
+import type { Item } from '../src/world'
+import type { Action, Role, RunRecording } from '../src/types'
+import city9 from './fixtures/city-9.json'
 import city1 from './fixtures/city-1.json?raw'
 import city2 from './fixtures/city-2.json?raw'
 import city3 from './fixtures/city-3.json?raw'
@@ -27,13 +33,20 @@ function finished(role: RunRecording['role'], setId: string, inputs: [number, Ac
   return r
 }
 
-it('city-9 is city-8 data plus rules 9; new runs stay on city-8', () => {
+it('city-9 is city-8 data plus rules 9 and the dash law; new runs stay on city-8', () => {
   expect(current).toBe('city-8')
   const { id: _a, rules: r8, ...eight } = sets.get('city-8')
-  const { id: _b, rules: r9, ...nine } = sets.get('city-9')
+  const { id: _b, rules: r9, dash, ...nine } = sets.get('city-9')
   expect([r8, r9]).toEqual([8, 9])
   expect(nine).toEqual(eight)
+  expect(dash).toBe(dash9)
   expect(new Route(1, 'city-9').rules).toBe(9)
+  expect(new Route(1, 'city-9').dash).toBe(dash9)
+  // No earlier set or route carries a dash law.
+  for (let n = 1; n <= 8; n++) {
+    expect(sets.get('city-' + n).dash).toBeUndefined()
+    expect(new Route(1, 'city-' + n).dash).toBeUndefined()
+  }
 })
 
 it('version matrix: v3 on rules <= 8, v4 on rules 9, v2 standalone, v5 nowhere', () => {
@@ -125,9 +138,14 @@ it('a v4 pair plays back on city-9 from the wire, deterministically', () => {
   expect(end.result).not.toBeNull()
   const wire = (r: RunRecording) => validate(JSON.parse(JSON.stringify(encode(r))))
   expect(playback(wire(runner), wire(chaser))).toEqual(end)
-  // Shell only (until the simulation reads S): the same pair as v3 on city-8 without S ends the same way.
-  const strip = (r: RunRecording) => ({ ...r, v: 3 as const, setId: 'city-8', inputs: r.inputs.filter(([, a]) => a !== 'S') })
-  expect(playback(strip(runner), strip(chaser))).toEqual(end)
+  // The chaser's presses come before his meter holds a lunge (600 = 60 s of fill), so they are free no-ops: without
+  // them the pair ends the same way.
+  const noS = (r: RunRecording) => ({ ...r, inputs: r.inputs.filter(([, a]) => a !== 'S') })
+  expect(playback(runner, noS(chaser))).toEqual(end)
+  // Rules 9 has behaviour now (combo cash, meters): the same pair as v3 on city-8 keeps no dash fields.
+  const eight = playback({ ...noS(runner), v: 3, setId: 'city-8' }, { ...noS(chaser), v: 3, setId: 'city-8' })
+  expect(JSON.stringify(eight)).not.toContain('dash')
+  expect(end.runner).toMatchObject({ dashE: expect.any(Number), combo: expect.any(Number), moved: expect.any(Number) })
 }, 60000)
 
 it('fixtures city-1 to city-4 stay byte-identical (sha256 pinned; the files are ASCII, so the text is the bytes)', async () => {
@@ -143,3 +161,366 @@ it('fixtures city-1 to city-4 stay byte-identical (sha256 pinned; the files are 
     expect([...hash].map((b) => b.toString(16).padStart(2, '0')).join('')).toBe(sha)
   }
 })
+
+// ---- S4: rules 9 dash meter, sprint, lunge, close-call combo ----
+
+type State = ReturnType<typeof initial>
+const quiet = () => {}
+/** A city-9 route whose only rows are `rows` (ascending z), so a test controls every encounter. */
+function lab(rows: Item[] = []) {
+  const route = new Route(1, 'city-9')
+  route.ahead = (z, consumed) => rows.find((it) => it.z > consumed && it.z >= z - 1e-8)
+  return route
+}
+const officer = (z: number, lane: number): Item => ({ z, lane, obstacle: content.obstacles.get('leather') })
+const bundle = (z: number, lane: number): Item => ({ z, lane, obstacle: content.obstacles.get('bundle') })
+/** Event names of one step (`dash:<role>` for a dash). */
+function heard(events: ReturnType<typeof step>['events']) {
+  const names: string[] = []
+  for (const e of events) e((name, data) => names.push(name === 'dash' ? 'dash:' + String(data) : name))
+  return names
+}
+/**
+ * A city-9 start with both meters at `energy` and the chaser in `lane`, `gap` metres behind the runner as the lunge
+ * on tick 1 measures it (after the runner's move of that tick).
+ */
+function close(gap: number, lane = 0, energy = 1000, wallet = 0): State {
+  const s = initial(wallet, 0)
+  s.runner.dashE = s.chaser.dashE = energy
+  s.chaser.z = s.runner.z + c.speed.runner / c.hz - gap
+  s.chaser.lane = lane
+  return s
+}
+
+it('meter: +1 on every sixth tick up to 1000 (100 s from empty), +250 per bundle; fields appear on the first rules 9 tick', () => {
+  const route = lab(),
+    a = actor(0)
+  advance(a, 'chaser', [], route, quiet, 1)
+  expect(a).toEqual({ ...actor(0), z: a.z, dashE: 0, dashT: 0, dashRec: 0, combo: 0, comboUntil: 0, moved: -1000 })
+  for (let tick = 2; tick <= 7200; tick++) {
+    advance(a, 'chaser', [], route, quiet, tick)
+    expect(a.dashE).toBe(Math.min(dash9.max, Math.floor(tick / dash9.fill)))
+  }
+  expect([a.dashE, a.combo, a.wallet]).toEqual([1000, 0, 0])
+  // The runner's bundle (combo 0: $100) adds 250 to the meter; a full meter stays at 1000.
+  for (const start of [0, 900]) {
+    const r = actor(c.lead),
+      road = lab([bundle(20, 0)])
+    r.dashE = start
+    let tick = 0
+    while (r.z < 20) advance(r, 'runner', [], road, quiet, ++tick)
+    expect(r.wallet).toBe(100)
+    expect(r.dashE).toBe(Math.min(1000, start + Math.floor(tick / 6) + 250))
+  }
+})
+
+it('S is ignored on rules <= 8 (same state with and without it, no dash fields) and is never stored there', () => {
+  for (let n = 1; n <= 8; n++) {
+    const [ra, rb] = [new Route(3, 'city-' + n), new Route(3, 'city-' + n)]
+    let a = initial(0, 0),
+      b = initial(0, 0)
+    for (let t = 0; t < 600; t++) {
+      const s: Action[] = t % 10 ? [] : ['S']
+      a = step(a, ra, { runner: s, chaser: s }).state
+      b = step(b, rb, { runner: [], chaser: [] }).state
+    }
+    expect(a).toEqual(b)
+    expect(JSON.stringify(a)).not.toMatch(/dash|combo|moved/)
+  }
+})
+
+it('no-op presses (F3): low energy, gap 2.8 m, another lane, a dash running: nothing spent, nothing changed, no event', () => {
+  const cases: [string, State, Record<Role, Action[]>][] = [
+    ['runner 999', close(5, 0, 999), { runner: ['S'], chaser: [] }],
+    ['chaser 599', close(2, 0, 599), { runner: [], chaser: ['S'] }],
+    ['gap 2.8 m', close(2.8), { runner: [], chaser: ['S'] }],
+    ['gap 2.71 m', close(2.71), { runner: [], chaser: ['S'] }],
+    ['other lane', close(2, 1), { runner: [], chaser: ['S'] }],
+    ['other lane, far side', close(1.5, -1), { runner: [], chaser: ['S'] }],
+  ]
+  // A runner already sprinting and a chaser already lunging press again.
+  const busy = step(close(2), lab(), { runner: ['S'], chaser: ['S'] }).state
+  expect([busy.runner.dashT, busy.chaser.dashT, busy.runner.dashE, busy.chaser.dashE]).toEqual([71, 23, 0, 400])
+  cases.push(['busy', busy, { runner: ['S'], chaser: ['S'] }])
+  for (const [name, s, inputs] of cases) {
+    const pressed = step(s, lab(), inputs),
+      plain = step(s, lab(), { runner: [], chaser: [] })
+    expect(pressed.state, name).toEqual(plain.state)
+    expect(heard(pressed.events).filter((e) => e.startsWith('dash')), name).toEqual([])
+  }
+  // Controls: in range the same presses start a sprint and a lunge, with their events.
+  for (const [s, role] of [
+    [close(5), 'runner'],
+    [close(2.6), 'chaser'],
+  ] as const) {
+    const go = step(s, lab(), { runner: role === 'runner' ? ['S'] : [], chaser: role === 'chaser' ? ['S'] : [] })
+    expect(go.state[role].dashE).toBe(1000 - (role === 'runner' ? dash9.sprint.cost : dash9.lunge.cost))
+    expect(heard(go.events)).toContain('dash:' + role)
+  }
+})
+
+it('sprint: costs 1000, +2.5 m/s for 72 ticks (exactly 3 m over the plain run); a hit ends it', () => {
+  const a = actor(c.lead),
+    b = actor(c.lead)
+  a.dashE = b.dashE = 1000
+  const names: string[] = []
+  for (let tick = 1; tick <= 100; tick++) {
+    advance(a, 'runner', tick === 1 ? ['S'] : [], lab(), (n) => names.push(n), tick)
+    advance(b, 'runner', [], lab(), quiet, tick)
+    if (tick === 1) expect([a.dashE, a.dashT]).toEqual([0, 71])
+    if (tick === 71) expect(a.dashT).toBe(1)
+    if (tick === 72) expect(a.dashT).toBe(0)
+  }
+  expect(a.z - b.z).toBeCloseTo(3, 9)
+  expect([a.dashE, b.dashE, names]).toEqual([16, 1000, ['dash']])
+  // A hit ends the sprint at once: the gain is 2.5 m/s for the ticks up to the hit only.
+  const road = [officer(15, 0)]
+  const h = actor(c.lead),
+    g = actor(c.lead)
+  h.dashE = 1000
+  let hitAt = 0
+  for (let tick = 1; tick <= 100; tick++) {
+    advance(h, 'runner', tick === 1 ? ['S'] : [], lab(road), quiet, tick)
+    advance(g, 'runner', [], lab(road), quiet, tick)
+    if (!hitAt && h.hit) {
+      hitAt = tick
+      expect([h.dashT, h.hit]).toEqual([0, c.hitTicks])
+    }
+  }
+  expect(hitAt).toBeGreaterThan(1)
+  expect(hitAt).toBeLessThan(dash9.sprint.ticks)
+  expect(h.z - g.z).toBeCloseTo((2.5 * hitAt) / 60, 9)
+})
+
+it('lunge: costs 600, +4 m/s for 24 ticks (1.6 m), then 36 ticks at -2 m/s (-1.2 m); a touch ends it with no recovery', () => {
+  const runner = actor(30)
+  const a = actor(28),
+    b = actor(28)
+  a.dashE = b.dashE = 600
+  for (let tick = 1; tick <= 80; tick++) {
+    advance(a, 'chaser', tick === 1 ? ['S'] : [], lab(), quiet, tick, 0, runner)
+    advance(b, 'chaser', [], lab(), quiet, tick, 0, runner)
+    if (tick === 24) {
+      expect(a.z - b.z).toBeCloseTo(1.6, 9)
+      expect([a.dashT, a.dashRec]).toEqual([0, 36])
+    }
+    if (tick === 60) {
+      expect(a.z - b.z).toBeCloseTo(0.4, 9)
+      expect(a.dashRec).toBe(0)
+    }
+  }
+  expect(a.z - b.z).toBeCloseTo(0.4, 9)
+  expect([a.dashE, b.dashE]).toEqual([13, 613])
+  // Without the runner (as scripted generation calls advance) a press is a no-op.
+  const lone = actor(28)
+  lone.dashE = 600
+  advance(lone, 'chaser', ['S'], lab(), quiet, 1)
+  expect([lone.dashE, lone.dashT]).toEqual([600, 0])
+  // A touch (here a bribe) during the lunge ends it: no recovery follows.
+  let s = close(1.6, 0, 1000, c.bribe)
+  const route = lab()
+  let touched = 0
+  for (let t = 0; t < 90; t++) {
+    const was = s
+    s = step(s, route, { runner: [], chaser: t === 0 ? ['S'] : [] }).state
+    if (!touched && s.price !== was.price) {
+      touched = s.tick
+      expect(was.chaser.dashT).toBeGreaterThan(0)
+    }
+    if (touched) expect([s.chaser.dashT, s.chaser.dashRec]).toEqual([0, 0])
+  }
+  expect([touched > 1, s.result, s.price]).toEqual([true, null, 2 * c.bribe])
+})
+
+it('F4: a lunge never carries the chaser past the runner\'s catch distance unless both share a lane', () => {
+  // Pressed in the runner's lane 1.5 m behind him (1.25 m after the tick); the runner sidesteps on the next tick. A
+  // free lunge would carry the chaser 1.6 m in 24 ticks, past the runner, which rules 7 counts as a touch in any lane
+  // (`behind`). In the same lane the touch comes on the next tick.
+  for (const sidestep of [true, false]) {
+    let s = close(1.5)
+    const route = lab()
+    for (let t = 0; t < 70 && !s.result; t++) {
+      s = step(s, route, { runner: sidestep && t === 1 ? ['R'] : [], chaser: t === 0 ? ['S'] : [] }).state
+      if (t === 0) expect(s.chaser.dashT).toBe(23)
+      // While the lanes differ, only the chaser's plain edge (0.015 m/s) can close below the catch distance.
+      if (sidestep && t >= 1) expect(s.runner.z - s.chaser.z).toBeGreaterThan(c.catchDistance - 0.01)
+    }
+    // With his wallet empty, a touch would end the run.
+    expect(s.result).toBe(sidestep ? null : 'chaser')
+  }
+  // The clamp limits the lunge only: a chaser already past the limit keeps his plain speed.
+  const runner = { ...actor(10), lane: 1 }
+  const a = { ...actor(9.5), dashE: 1000, dashT: 10 },
+    b = actor(9.5)
+  advance(a, 'chaser', [], lab(), quiet, 1, 0, runner)
+  advance(b, 'chaser', [], lab(), quiet, 1, 0, runner)
+  expect(a.z).toBe(b.z)
+})
+
+it('combo: close calls raise it and the bundle value ($100/$150/$200); a 240-tick pause or a hit ends it', () => {
+  expect([0, 1, 2, 3, 7].map((n) => bundleValue(n, dash9))).toEqual([100, 150, 150, 200, 200])
+  // Lane changes 3 m before officers in the runner's lane: three close calls; the fourth officer is passed with the
+  // last lane change 11 m (60 ticks) back: a near miss but no close call. The last bundle comes after the timeout.
+  const rows = [officer(40, 0), bundle(45, 1), officer(55, 1), bundle(58, 0), officer(70, 0), bundle(73, 1), officer(78, 0), bundle(125, 1)]
+  const presses: [number, Action][] = [
+    [37, 'R'],
+    [52, 'L'],
+    [67, 'R'],
+  ]
+  const route = lab(rows),
+    a = actor(c.lead)
+  const paid: number[] = [],
+    combos: number[] = []
+  let tick = 0,
+    i = 0,
+    first = -1
+  while (a.z < 130) {
+    const actions: Action[] = i < presses.length && a.z >= presses[i][0] ? [presses[i++][1]] : []
+    const wallet = a.wallet
+    let near = false
+    advance(a, 'runner', actions, route, (n) => (near ||= n === 'nearMiss'), ++tick)
+    if (a.wallet !== wallet) paid.push(a.wallet - wallet)
+    if (near) combos.push(a.combo!)
+    if (near && first < 0) {
+      first = tick
+      expect(a.dashE).toBe(Math.floor(tick / 6) + dash9.closeEnergy)
+      expect(a.comboUntil).toBe(tick + dash9.combo)
+    }
+  }
+  expect(combos).toEqual([1, 2, 3, 3])
+  expect(paid).toEqual([150, 150, 200, 100])
+  expect(a.combo).toBe(0)
+  // A hit ends the combo (well before its timeout).
+  const h = actor(c.lead),
+    road = lab([officer(40, 0), officer(60, 1)])
+  tick = 0
+  let pressed = false
+  const seen: number[] = []
+  while (h.z < 70) {
+    const actions: Action[] = !pressed && h.z >= 37 ? ['R'] : []
+    pressed ||= actions.length > 0
+    const was = h.hit
+    advance(h, 'runner', actions, road, quiet, ++tick)
+    if (h.hit && !was) seen.push(h.combo!)
+    if (h.z > 41 && h.z < 45) expect(h.combo).toBe(1)
+  }
+  expect(seen).toEqual([0])
+})
+
+/**
+ * A live city-9 run: an autopilot runner who sprints on a full meter and an autopilot chaser who lunges in range,
+ * plus presses at fixed ticks that are mostly free no-ops. Returns the end state and the run as a v4 pair.
+ */
+function live(seed: number, cap = c.hz * 60 * c.maxMinutes) {
+  const route = new Route(seed, 'city-9')
+  let s = initial(c.bribe, 0)
+  const inputs: Record<Role, [number, Action][]> = { runner: [], chaser: [] }
+  const seen = { sprint: 0, lunge: 0, combo: 0 }
+  while (!s.result && s.tick < cap) {
+    const runner = autopilot(s, 'runner', route)
+    if (((s.runner.dashE ?? 0) >= dash9.sprint.cost && s.tick % 7 === 0) || s.tick % 997 === 0) runner.push('S')
+    const chaser = autopilot(s, 'chaser', route)
+    const gap = s.runner.z - s.chaser.z
+    if ((s.runner.lane === s.chaser.lane && gap > 0 && gap <= 2.6 && (s.chaser.dashE ?? 0) >= dash9.lunge.cost) || s.tick % 1009 === 0)
+      chaser.push('S')
+    for (const a of runner) inputs.runner.push([s.tick, a])
+    for (const a of chaser) inputs.chaser.push([s.tick, a])
+    const next = step(s, route, { runner, chaser })
+    for (const n of heard(next.events)) {
+      if (n === 'dash:runner') seen.sprint++
+      if (n === 'dash:chaser') seen.lunge++
+    }
+    if ((next.state.runner.combo ?? 0) > (s.runner.combo ?? 0)) seen.combo++
+    s = next.state
+  }
+  const [runner, chaser] = (['runner', 'chaser'] as const).map((role) => {
+    const r = create(role, { ...create(role === 'runner' ? 'chaser' : 'runner'), setId: 'city-9', seed })
+    Object.assign(r, { startWallet: role === 'runner' ? c.bribe : 0, durationTicks: s.tick, inputs: inputs[role], result: s.result ?? 'runner' })
+    return r
+  })
+  return { state: s, runner, chaser, seen }
+}
+
+it('F2: playback() of a scripted city-9 runner ends exactly as generated, tick by tick', () => {
+  const runners = scriptedRecordings(false, 'city-9').filter((r) => r.role === 'runner')
+  expect(runners.map((r) => [r.seed, r.v, r.setId])).toEqual([
+    [56, 4, 'city-9'],
+    [27, 4, 'city-9'],
+  ])
+  for (const rec of runners) {
+    // Generation as scripted() makes it: the autopilot runner alone, moved by advance() with no chaser.
+    const route = new Route(rec.seed, 'city-9'),
+      a = actor(c.lead),
+      inputs: [number, Action][] = [],
+      made: Actor[] = []
+    let combo = 0
+    for (let tick = 0; tick < rec.durationTicks; tick++) {
+      route.focus(a.z)
+      const actions = autopilot({ ...initial(), runner: a, tick }, 'runner', route)
+      for (const x of actions) inputs.push([tick, x])
+      advance(a, 'runner', actions, route, quiet, tick + 1)
+      made.push({ ...a, wallet: 0 })
+      combo = Math.max(combo, a.combo ?? 0)
+    }
+    expect(inputs).toEqual(rec.inputs)
+    // Rules 9 acted during generation (meter, close calls).
+    expect(combo).toBeGreaterThan(0)
+    // Replayed against a live autopilot chaser: the same runner on every tick (the wallet aside, which bribes move).
+    const chaser = create('chaser', rec)
+    const items = new Route(rec.seed, 'city-9'),
+      left = opponent(rec, items),
+      right = opponent(chaser, items)
+    let s = initial(rec.startWallet, chaser.startWallet)
+    let compared = 0
+    while (!s.result) {
+      s = step(s, items, { runner: left(s), chaser: right(s) }).state
+      if (s.tick <= rec.durationTicks && JSON.stringify({ ...s.runner, wallet: 0 }) === JSON.stringify(made[s.tick - 1])) compared++
+    }
+    expect(compared).toBe(Math.min(s.tick, rec.durationTicks))
+    expect(playback(rec, chaser)).toEqual(s)
+  }
+}, 60000)
+
+it('a recorded city-9 pair with sprints, lunges and combos replays identically (also from the wire)', () => {
+  const total = { sprint: 0, lunge: 0, combo: 0 }
+  for (const seed of [0, 4, 9]) {
+    const run = live(seed)
+    expect(run.state.result).toBe('chaser')
+    for (const k of ['sprint', 'lunge', 'combo'] as const) total[k] += run.seen[k]
+    expect(playback(run.runner, run.chaser)).toEqual(run.state)
+    const wire = (r: RunRecording) => validate(JSON.parse(JSON.stringify(encode(r))))
+    expect(playback(wire(run.runner), wire(run.chaser))).toEqual(run.state)
+  }
+  expect(total.sprint).toBeGreaterThan(0)
+  expect(total.lunge).toBeGreaterThan(0)
+  expect(total.combo).toBeGreaterThan(0)
+}, 60000)
+
+it('city-9 digest is pinned (re-pinned on purpose while city-9 is unreleased: S5 and S8 change it); its routes are city-8\'s', () => {
+  // Rules 9 changes no route item: the first 40 sections of 10 seeds are city-8's.
+  for (let seed = 0; seed < 10; seed++) {
+    const [a, b] = [new Route(seed, 'city-8'), new Route(seed, 'city-9')]
+    for (let i = 0; i < 40; i++) {
+      a.focus(i * length)
+      b.focus(i * length)
+      expect(JSON.stringify([b.at(i).van, b.at(i).items])).toBe(JSON.stringify([a.at(i).van, a.at(i).items]))
+    }
+  }
+  let h = 0x811c9dc5
+  const eat = (s: string) => {
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  }
+  for (let seed = 0; seed < 8; seed++) {
+    const run = live(seed, 4 * 60 * c.hz)
+    eat(JSON.stringify([run.state, run.runner.inputs, run.chaser.inputs]))
+  }
+  expect((h >>> 0).toString(16)).toBe('53131d23')
+}, 60000)
+
+it('city-9 fixture: the stored pair (sprints, lunges, combo cash) replays to its pinned end', () => {
+  const [r, ch] = [validate(city9.runner), validate(city9.chaser)]
+  expect([city9.set, r.setId, r.v, ch.v, r.seed]).toEqual(['city-9', 'city-9', 4, 4, ch.seed])
+  expect(r.inputs.some(([, a]) => a === 'S') && ch.inputs.some(([, a]) => a === 'S')).toBe(true)
+  expect(playback(r, ch)).toEqual(city9.state)
+  expect(city9.state.result).toBe('chaser')
+}, 60000)
