@@ -56,7 +56,7 @@ export interface DashLaw {
   /**
    * Chaser lunge: energy cost, extra metres per second, active ticks, the largest gap in the same lane that allows it
    * (else the press is a free no-op), then `recover` ticks at `slow` metres per second less unless a touch (bribe)
-   * or a hit ended the lunge.
+   * or a hit ended the lunge. A touch or a hit also cancels a running recovery.
    */
   readonly lunge: {
     readonly cost: number
@@ -81,19 +81,20 @@ export interface DashLaw {
  * city-9`, docs/overhaul-v4/plan.md S5) moved four design values: fill every 9 ticks (was 6: full in 150 s), lunge
  * cost 1000 (was 600), no energy per close call (was 100: bots make several close calls a minute) and 40 per bundle
  * (was 250), so a runner sprints about once in two minutes and a lunge finishes about a third of the catches.
+ * Frozen to its leaves: tuning makes copies (balance `--try`, tests).
  */
-export const dash9: DashLaw = {
+export const dash9: DashLaw = Object.freeze({
   max: 1000,
   start: 0,
   fill: 9,
-  sprint: { cost: 1000, speed: 2.5, ticks: 72 },
-  lunge: { cost: 1000, speed: 4, ticks: 24, range: 2.7, recover: 36, slow: 2 },
+  sprint: Object.freeze({ cost: 1000, speed: 2.5, ticks: 72 }),
+  lunge: Object.freeze({ cost: 1000, speed: 4, ticks: 24, range: 2.7, recover: 36, slow: 2 }),
   close: 30,
   combo: 240,
   closeEnergy: 0,
   cashEnergy: 40,
-  values: [100, 150, 150, 200],
-}
+  values: Object.freeze([100, 150, 150, 200]),
+})
 /**
  * Rules 9 chaser edge of city-9 by run minute, `[from minute, metres per second]` (see `RouteSet.edge`): city-8's
  * `edge7` raised from minute 2 to make up for the runner's sprints (each gains 3 m). S5 tuning, unreleased.
