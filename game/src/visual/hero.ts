@@ -87,11 +87,17 @@ export function heroModel(h: Human, role: Role, blob: T.Texture, env: T.Texture 
   return model
 }
 export type Hero = ReturnType<typeof heroModel>
-/** Load both heroes for a tier. */
-/** Start downloading the hero files for this page (kept by mh.ts); later calls reuse the same download. */
-export function prefetchHeroes() {
-  for (const role of ['runner', 'chaser'] as const) source(heroFile[role]).catch(() => {})
+/**
+ * Start downloading the hero files of a tier for this page (kept by mh.ts); later calls reuse the same download.
+ * The files depend on the tier (medium: colour 1024, normals 512; max: 2048, 1024), so without one nothing starts:
+ * `loadHeroes` fetches the same files for its tier.
+ */
+export function prefetchHeroes(tier?: Tier) {
+  if (!tier || tier === 'lite') return
+  for (const role of ['runner', 'chaser'] as const) source(heroFile[role], tier).catch(() => {})
 }
+
+/** Load both heroes for a tier. */
 
 export async function loadHeroes(tier: Tier, blob: T.Texture, env: T.Texture | null, speeds: Record<Role, number>) {
   const [runner, chaser] = await Promise.all([loadHuman(heroFile.runner, 4, tier), loadHuman(heroFile.chaser, 4, tier)])
