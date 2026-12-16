@@ -43,6 +43,11 @@ export function mistake(route: Route, item: Item, tick = 0) {
  * moves towards the runner's lane unless the next encounter that blocks him would stand in that lane.
  */
 export function autopilot(state: ReturnType<typeof initial>, role: Role, route: Route): Action[] {
+  const out = drive(state, role, route)
+  // Rules 9: the dash comes after the lane change of the same tick (city-1..8 never get it).
+  return route.rules >= 9 ? [...out, ...dash(state, role, route)] : out
+}
+function drive(state: ReturnType<typeof initial>, role: Role, route: Route): Action[] {
   const a = state[role],
     tick = state.tick + 1
   if (role === 'runner') {
@@ -63,4 +68,40 @@ export function autopilot(state: ReturnType<typeof initial>, role: Role, route: 
     if (!p.open && (p.lane === target || p.lane + p.lean === target)) return []
   }
   return [target > a.lane ? 'R' : 'L']
+}
+/** Rules 9 bots: metres ahead of the runner kept free of blocking rows in his lane before a sprint. */
+export const sprintClear = 30
+/** Rules 9 bots: a chaser lunges only this close behind the runner (inside the law's range) ... */
+export const lungeGap = 2.6
+/** ... and with no blocking row in his lane this close ahead. */
+export const lungeClear = 3
+/** Whether a blocking row stands in (or leans into) `lane` within `span` metres ahead of `a`, on arrival at `speed`. */
+function blocked(a: Actor, role: Role, route: Route, tick: number, span: number, speed: number) {
+  let consumed = a.lastZ
+  for (let row = route.ahead(a.z, consumed); row && row.z - a.z <= span; row = route.ahead(row.z, consumed)) {
+    consumed = row.z
+    if (row.obstacle.kind === 'cash' || !blocks(row, role, route.rules)) continue
+    const p = pose(row, tick + Math.max(0, Math.ceil(((row.z - a.z) * c.hz) / speed) - 1))
+    if (!p.open && (p.lane === a.lane || p.lane + p.lean === a.lane)) return true
+  }
+  return false
+}
+/**
+ * Rules 9 bots: the dash press (`S`) of an actor, a pure function of the state and the route (recordings that end
+ * fall back to it, so a replay presses on the same ticks). The runner decides from his own actor and the route only,
+ * never from the chaser (a scripted runner is generated without one, F2): a full meter, no sprint running and no
+ * blocking row within `sprintClear` metres in his lane. The chaser lunges in the runner's lane `lungeGap` metres or
+ * closer behind him, with energy for it, no lunge or recovery running and no blocking row within `lungeClear` metres.
+ */
+export function dash(state: ReturnType<typeof initial>, role: Role, route: Route): Action[] {
+  const law = route.rules >= 9 ? route.dash : undefined
+  if (!law) return []
+  const a = state[role],
+    tick = state.tick + 1
+  if (a.dashT || a.dashRec) return []
+  if (role === 'runner')
+    return (a.dashE ?? law.start) >= law.max && !blocked(a, role, route, tick, sprintClear, c.speed.runner + law.sprint.speed) ? ['S'] : []
+  const gap = state.runner.z - a.z
+  return state.runner.lane === a.lane && gap > 0 && gap <= lungeGap + 1e-9 && (a.dashE ?? law.start) >= law.lunge.cost &&
+    !blocked(a, role, route, tick, lungeClear, c.route.chaseSpeed + law.lunge.speed) ? ['S'] : []
 }

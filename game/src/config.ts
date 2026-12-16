@@ -76,16 +76,31 @@ export interface DashLaw {
   /** Bundle value by combo (index = combo, the last entry for every higher combo). */
   readonly values: readonly number[]
 }
-/** Rules 9 dash law of city-9 (see `DashLaw`). Unreleased: S5 tunes it, S12 freezes it with the set. */
+/**
+ * Rules 9 dash law of city-9 (see `DashLaw`). Unreleased: S12 freezes it with the set. S5 tuning (`balance.mjs --curve
+ * city-9`, docs/overhaul-v4/plan.md S5) moved four design values: fill every 9 ticks (was 6: full in 150 s), lunge
+ * cost 1000 (was 600), no energy per close call (was 100: bots make several close calls a minute) and 40 per bundle
+ * (was 250), so a runner sprints about once in two minutes and a lunge finishes about a third of the catches.
+ */
 export const dash9: DashLaw = {
   max: 1000,
   start: 0,
-  fill: 6,
+  fill: 9,
   sprint: { cost: 1000, speed: 2.5, ticks: 72 },
-  lunge: { cost: 600, speed: 4, ticks: 24, range: 2.7, recover: 36, slow: 2 },
+  lunge: { cost: 1000, speed: 4, ticks: 24, range: 2.7, recover: 36, slow: 2 },
   close: 30,
   combo: 240,
-  closeEnergy: 100,
-  cashEnergy: 250,
+  closeEnergy: 0,
+  cashEnergy: 40,
   values: [100, 150, 150, 200],
 }
+/**
+ * Rules 9 chaser edge of city-9 by run minute, `[from minute, metres per second]` (see `RouteSet.edge`): city-8's
+ * `edge7` raised from minute 2 to make up for the runner's sprints (each gains 3 m). S5 tuning, unreleased.
+ */
+export const edge9: readonly (readonly [number, number])[] = [
+  [0, 0.015],
+  [2, 0.06],
+  [8, 0.09],
+  [20, 0.1],
+]
