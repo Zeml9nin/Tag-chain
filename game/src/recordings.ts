@@ -6,17 +6,23 @@ import { config as c, capTicks } from './config'
 import { content, defaults, home } from './content'
 import { advance, actor, course, initial } from './simulation'
 import type { Action, Role, RunRecording, Slot } from './types'
-/** Add a version branch converting older fields before returning the current shape. */
+/**
+ * Add a version branch converting older fields before returning the current shape. Unknown versions (a newer build's
+ * recordings) throw, so stores skip them and keep them in storage.
+ */
 export function migrate(recording: RunRecording): RunRecording {
-  if (recording.v === 2 || recording.v === 3) return recording
+  if (recording.v === 2 || recording.v === 3 || recording.v === 4) return recording
   throw Error(String(recording.v))
 }
+/** Recording version of new runs on a set: 4 from rules 9 (the `S` input), else 3. */
+export const versionFor = (setId: string): 3 | 4 => ((sets.get(setId).rules ?? 1) >= 9 ? 4 : 3)
 const roles: unknown[] = ['runner', 'chaser']
 /** Check an untrusted value at a storage or network boundary and migrate it. Throws when it is not a recording. */
 export function validate(data: unknown): RunRecording {
   if (typeof data !== 'object' || data === null) throw Error('recording')
   const r = migrate(unpack(data as RunRecording))
-  if (r.v === 3) sets.get(r.setId ?? '')
+  // v3 and v4 need a known set; the version must match the set's rules (v4 only on rules >= 9, v3 only below).
+  if (r.v !== 2 && versionFor(r.setId ?? '') !== r.v) throw Error('version ' + String(r.v) + ' on ' + String(r.setId))
   // Inputs only replay on the course they were played on. Older revisions cannot be migrated, only skipped.
   if ((r.course ?? 1) !== courseRevision) throw Error('course ' + String(r.course ?? 1))
   const ok =
@@ -58,9 +64,10 @@ export function load(recording: RunRecording) {
 }
 /** Start the next link on the same deterministic course. */
 export function create(role: Role, opponent?: RunRecording, seed = 1): RunRecording {
+  const setId = opponent?.setId ?? current
   return {
-    v: 3,
-    setId: opponent?.setId ?? current,
+    v: versionFor(setId),
+    setId,
     course: courseRevision,
     startWallet: 0,
     role,
@@ -97,15 +104,16 @@ export function opponent(recording: RunRecording, route: Route) {
  * step 5), so that a chaser's first touch is a bribe and the chase goes on at the doubled price.
  */
 export const scriptedWallet = 1000
-function scripted(role: Role, seed: number, legacy = false) {
+function scripted(role: Role, seed: number, legacy = false, set = current) {
   const r = create(role, undefined, seed)
+  Object.assign(r, { setId: set, v: versionFor(set) })
   r.durationTicks = legacy ? 2400 : role === 'chaser' ? capTicks : 3600 + seed * 12
   if (!legacy && role === 'runner') r.result = 'chaser'
   if (legacy) {
     r.v = 2
     delete r.setId
   }
-  const items = legacy ? course(seed) : new Route(seed, current)
+  const items = legacy ? course(seed) : new Route(seed, set)
   const a = actor(role === 'runner' ? c.lead : 0)
   if (seed === 27) r.startWallet = c.bribe
   // Rules 8: the scripted runner is the autopilot runner from the first tick (his inputs are the autopilot's), so a
@@ -150,14 +158,18 @@ function scripted(role: Role, seed: number, legacy = false) {
   }
   return r
 }
-/** The five scripted recordings that make the game playable with an empty store. Any store can fall back to them. */
-export function scriptedRecordings(legacy = false) {
+/**
+ * The five scripted recordings that make the game playable with an empty store. Any store can fall back to them.
+ * `set` (default `current`) names the route set of the non-legacy kind; its version follows the set's rules.
+ */
+export function scriptedRecordings(legacy = false, set = current) {
   // Deterministic, so made once per kind; callers get their own copies.
-  let made = madeRecordings.get(legacy)
-  if (!made) madeRecordings.set(legacy, (made = [3, 56, 5, 27, 8].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed, legacy))))
+  const key = legacy ? '' : set
+  let made = madeRecordings.get(key)
+  if (!made) madeRecordings.set(key, (made = [3, 56, 5, 27, 8].map((seed, i) => scripted(i % 2 ? 'runner' : 'chaser', seed, legacy, set))))
   return structuredClone(made)
 }
-const madeRecordings = new Map<boolean, RunRecording[]>()
+const madeRecordings = new Map<string, RunRecording[]>()
 /** Asynchronous boundary shared by local and remote stores. */
 export interface RecordingStore {
   save(recording: RunRecording): Promise<void>
@@ -179,12 +191,15 @@ export class LocalRecordingStore implements RecordingStore {
       return []
     }
   }
-  /** Readable records with their storage index. Unreadable ones are skipped but kept in storage. */
+  /**
+   * Readable records (v3 and later) with their storage index. Unreadable ones (unknown version, wrong course or set)
+   * are skipped but kept in storage.
+   */
   private saved() {
     return this.parse(this.key).flatMap((data, index) => {
       try {
         const r = validate(data)
-        return r.v === 3 ? [{ r, index }] : []
+        return r.v >= 3 ? [{ r, index }] : []
       } catch {
         return []
       }
