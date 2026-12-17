@@ -6,7 +6,7 @@ Local test note: this laptop is throttled; baseline main gives 8 failures, all "
 Sources: `plan-memory-graphics.md` (M, G), `prior/plan-gameplay.md` (GP), `prior/review-plans.md` (findings F1-F16). Minimum shippable cut: S1-S6 + S12. Stop adding scope at about 45 agent calls.
 
 ## Baseline
-BASELINE-BUDGET: to be filled by the orchestrator
+BASELINE-BUDGET: see `baseline.md` (measured on 6c4c870: Vitest 261/261, static budget green, check:budget exit 0)
 Expected stored texture memory, MiB (all E = estimate, arithmetic from pixel sizes; nothing measured in a browser):
 | Tier | before (real) | after S1-S2 | after S1-S3 and M4 (optional) | old gate reading |
 |---|---|---|---|---|

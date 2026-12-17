@@ -243,7 +243,10 @@ export function humanFiles(name: HumanName, tier: Tier) {
   }
 }
 
-/** Download a figure's files for a tier, once per page (cache key: name and tier). */
+/**
+ * Download a figure's files for a tier, once per page (cache key: name and tier). Only the last tier asked for is
+ * kept per figure: a tier change drops the other tier's compressed atlases (the mesh, the same on every tier, stays).
+ */
 export function source(name: HumanName, tier: Tier) {
   const key = name + ':' + tier
   let f = downloads.get(key)
@@ -256,7 +259,8 @@ export function source(name: HumanName, tier: Tier) {
       meshes.set(name, mesh)
     }
     f = Promise.all([mesh, fetchBlob(files.colour), fetchBlob(files.normals)])
-    f.catch(() => downloads.delete(key))
+    f.catch(() => downloads.get(key) === f && downloads.delete(key))
+    for (const k of downloads.keys()) if (k.startsWith(name + ':') && k !== key) downloads.delete(k)
     downloads.set(key, f)
   }
   return f

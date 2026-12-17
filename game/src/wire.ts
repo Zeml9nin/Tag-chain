@@ -1,6 +1,7 @@
 import type { RunRecording, Action } from './types'
-const alphabet: Action[] = ['L', 'R', 'J', 'S']
-/** Store a delta varint with the action in the low two bits. No positions or timestamps. */
+/** Wire codes of the actions: L 0, R 1, J 2, S 3 (`S` reserved for recording v4 on rules 9 sets). Frozen. */
+export const alphabet: readonly Action[] = ['L', 'R', 'J', 'S']
+/** Store a delta varint with the action in the low two bits (v3 and v4 alike). No positions or timestamps. */
 export function encode(r: RunRecording) {
   if (r.v === 2) return r
   let bytes = '',
@@ -16,9 +17,9 @@ export function encode(r: RunRecording) {
   }
   return { ...r, inputs: btoa(bytes) }
 }
-/** Decode at the boundary, keeping the in-memory API identical for either revision. */
+/** Decode at the boundary (v3 and v4 share the wire), keeping the in-memory API identical for every revision. */
 export function unpack(r: RunRecording): RunRecording {
-  if (r.v !== 3 || typeof r.inputs !== 'string') return r
+  if ((r.v !== 3 && r.v !== 4) || typeof r.inputs !== 'string') return r
   const inputs: RunRecording['inputs'] = []
   let tick = 0,
     n = 0,

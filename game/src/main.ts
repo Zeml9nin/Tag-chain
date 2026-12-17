@@ -7,7 +7,7 @@ import { initial, step } from './simulation'
 import { autopilot, steer } from './bot'
 import { create, load, reader, opponent as follow, LocalRecordingStore, type RecordingStore } from './recordings'
 import { render } from './render'
-import { controls } from './input'
+import { admit, controls, dashRules } from './input'
 import { home } from './content'
 import { loadLooks, loaded, progress, type Looks } from './photo'
 import { Quality, throughput, readSetting, writeSetting, type Setting } from './tier'
@@ -214,12 +214,19 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   cue('chase')
   view.canvas.addEventListener('webglcontextlost', pressure, { once: true })
   const bus = new Bus()
-  const acted = ui.hud(bus, role)
+  // Rules 9: the dash meter in the HUD and `S` on swipe up / Space / ArrowUp / W; older sets never record `S` (F11).
+  const dash = items.rules >= dashRules
+  const acted = ui.hud(bus, role, dash ? items.dash : undefined)
   const pending: Action[] = []
-  const detach = controls(view.canvas, (action) => {
-    pending.push(action)
-    acted()
-  })
+  const detach = controls(
+    view.canvas,
+    (action) => {
+      if (!admit(action, items.rules)) return
+      pending.push(action)
+      acted()
+    },
+    dash,
+  )
   // Rules 5: the opponent follows its recording, then the autopilot; only a catch or the cap ends the run.
   const fresh = items.rules >= 5
   const recorded = reader(opponent)

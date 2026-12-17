@@ -177,6 +177,7 @@ async function gpuBytes(file) {
 async function nameGpu(n) {
   let most = 0
   for (const f of images.filter((f) => imageName(f) === n)) most = Math.max(most, await gpuBytes(f))
+  if (!most && !failures.includes(`Missing image ${n}`)) failures.push(`Missing image ${n}`)
   return most
 }
 /** Decoded images a tier keeps on the CPU (kit.ts and mh.ts caches hold the decoded image): RGBA8, no mipmaps. */

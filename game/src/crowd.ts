@@ -42,6 +42,8 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
   // keep the lite pavement peak under its triangle budget now that the opponent stays in view.
   const heads=batch(scene,photo?skull(14,10):skull(7,6),headMat,48)
   const money = batch(scene, bundleGeometry(), new T.MeshBasicMaterial({ map: map ?? null }), 8)
+  // Rules 9 pickups: one unlit diamond per token, its colour and proportions per kind (no texture; 8 triangles each).
+  const tokens = batch(scene, new T.OctahedronGeometry(0.5, 0), new T.MeshBasicMaterial(), 8)
   // Lite cars (and every tier's cars until the fleet has loaded): one shared low-poly body, one draw call.
   const autos = batch(scene, liteCarGeometry(), liteCarMaterial(), 32)
   const add = blocks.put,
@@ -274,6 +276,7 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
     person,
     add,
     money,
+    tokens,
     begin(path?:ReturnType<typeof frame>,eye?:{x:number;z:number},at=0,lift?:(d:number)=>number,
       near?:Pedestrians, runner?:Point, time=0) {
       batch3d = photo && tier !== 'lite' ? near : undefined
@@ -296,14 +299,15 @@ export function people(scene: T.Scene, photo: boolean, map?: T.Texture, cast?: T
       batch3d?.begin()
       camera=eye;transform=path;origin=at
       heads.mesh.count=0
-      if(path)for(const b of [blocks,curves,money,heads,autos])b.turn(path,lift)
-      blocks.mesh.count = curves.mesh.count = money.mesh.count = autos.mesh.count = 0
+      if(path)for(const b of [blocks,curves,money,heads,autos,tokens])b.turn(path,lift)
+      blocks.mesh.count = curves.mesh.count = money.mesh.count = autos.mesh.count = tokens.mesh.count = 0
     },
     end() {
       batch3d?.end()
       blocks.flush()
       curves.flush()
       money.flush()
+      tokens.flush()
       heads.flush()
       autos.flush()
     },
@@ -412,9 +416,11 @@ function aroundVan(x: number, d: number) {
   }
   return x
 }
+/** Rules 9 pickup token size (width, height, depth in metres) per kind: one silhouette each, read by colour first. */
+const token: Record<string, readonly [number, number, number]> = { shield: [0.7, 0.95, 0.22], magnet: [0.95, 0.6, 0.6], radio: [0.42, 1.05, 0.42] }
 /** One shared animated cast for both street looks, batched by material: three draw calls for everyone. */
 export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Texture, cast?: T.Texture,faces?:T.Texture,tier="medium") {
-  const { person, add, money, begin, end, auto } = people(scene, photo, map, cast,faces,tier)
+  const { person, add, money, tokens, begin, end, auto } = people(scene, photo, map, cast,faces,tier)
   const cream = 0xffecd4
   const lift = (d: number) => ground(route, d)
   const reach = tier === 'max' ? 67 : tier === 'medium' ? 39 : 31
@@ -543,6 +549,14 @@ export function crowd(scene: T.Scene, route:Route, photo: boolean, map?: T.Textu
             fleet.car(at, lift(item.z), parked ? 0 : -dir*Math.PI/2, parked ? 0 : cx*dir,
               route.seed, Math.round(item.z*100), true)
           } else car(cx, -item.z, item.traffic === undefined, item.obstacle.color, item.dir ?? 1)
+        continue
+      }
+      if (item.obstacle.kind === 'power') {
+        // Rules 9 pickup: a spinning, bobbing diamond in its colour; shield tall and flat, magnet wide, radio slim.
+        if (item.z > next) {
+          const [w, h, d] = token[item.obstacle.id] ?? token.shield
+          tokens.put(x, 1.05 + 0.12 * Math.sin(time * 4 + item.z), -item.z, w, h, d, item.obstacle.color, 'plain', 0, 0, time * 3)
+        }
         continue
       }
       if (item.obstacle.kind === 'cash') {
