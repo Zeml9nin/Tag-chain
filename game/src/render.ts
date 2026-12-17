@@ -18,6 +18,7 @@ import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
 import { day, lookAt, newLook, runDay, weathers } from './visual/daytime'
 import type { Step } from './loading'
+import type { Particles } from './visual/particles'
 import { speedFx } from './visual/speedfx'
 /**
  * A single scene owner for the title screen or a run. The lite tier, or a theme without a photo look,
@@ -56,6 +57,9 @@ export function render(
     return look ? look.build(scene, designs[role], tier) : character(scene, designs[role])
   }
   const models = { runner: model('runner'), chaser: model('chaser') }
+  // Medium and max: one instanced pool of small particles in the scene (not in the figures, which are swapped).
+  let pfx: Particles | undefined
+  if (photo) void import('./visual/particles').then((m) => !disposed && (pfx = m.particles(tier)) && scene.add(pfx.mesh))
   // Medium and max: the MakeHuman runner and chaser replace the photo figures once loaded (see `heroes` below).
   let disposed = false
   const heroes: { light(k: number): void; dispose(): void }[] = []
@@ -287,6 +291,7 @@ export function render(
       model.root.visible = r === role || (Math.abs(d - z) < 55 && (angle !== 0 || d > z - 0.25 || a.lane !== player.lane))
       if (debug.pose) model.animate(debug.pose, 1.22, debug.pose === 'rise' ? 0.5 : 0.84)
     }
+    pfx?.watch(state, models.runner.root.position, models.chaser.root.position, dt)
     const arc = Math.sin(angle / 2),
       radius = 5.7 - 2.55 * Math.min(1, arc * 2)
     const x = lane(role)
@@ -465,6 +470,7 @@ export function render(
     tiles?.dispose()
     city.dispose()
     built.dispose()
+    pfx?.dispose()
     looks.runner?.dispose()
     looks.chaser?.dispose()
     photo?.normal?.dispose()
