@@ -18,6 +18,7 @@ import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
 import { day, lookAt, newLook, runDay, weathers } from './visual/daytime'
 import type { Step } from './loading'
+import { speedFx } from './visual/speedfx'
 /**
  * A single scene owner for the title screen or a run. The lite tier, or a theme without a photo look,
  * draws the original flat street and characters; medium and max draw the downloaded photo looks.
@@ -191,9 +192,12 @@ export function render(
     }
     return place
   }
+  // Speed feel (medium FOV kick, max also speed lines); lite has none.
+  const fx = opts.fx ? speedFx(opts.fx, camera, scene) : undefined
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
+    fx?.rebase()
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio, pixelCap(phone)))
     renderer.setSize(innerWidth, innerHeight)
@@ -283,6 +287,7 @@ export function render(
     const height = Math.min(ground(route, z) + place.eye - 1.18 * arc * (place.eye / 3.05), ceilingAt(route, back) - 0.25)
     camera.position.set(eye.x, height, eye.z)
     camera.lookAt(aim.x, ground(route, ahead) + 1.03, aim.z)
+    fx?.update(player.z, state.tick, config.speed[role], (player.dashT ?? 0) > 0, !!state.result, dt)
     // Bundles are the runner's: they leave the street when the runner passes them, never at the chaser.
     cast(z, state.runner.lastZ, state.tick, eye, traffic, pedestrians, models.runner.root.position, state.result ? 0 : sub)
     debug.stats.section = route.typeAt(Math.floor(z / length)).id
@@ -442,6 +447,7 @@ export function render(
   }
   function releaseScene() {
     heroParts.forEach((p) => p.dispose())
+    fx?.dispose()
     pedestrians?.dispose()
     tiles?.dispose()
     city.dispose()
