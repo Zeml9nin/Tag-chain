@@ -47,9 +47,16 @@ export interface Events {
     energy?: number
     combo?: number
     dashing?: boolean
+    /** Rules 9 only: whether the local role's shield (runner) or magnet (runner) is active. */
+    shield?: boolean
+    magnet?: boolean
   }
   /** Rules 9: a sprint (runner) or a lunge (chaser) started. */
   dash: Role
+  /** Rules 9: a role took a pickup (`id`: shield, magnet or radio). */
+  pickup: { role: Role; id: string }
+  /** Rules 9: a shield absorbed a hit of this role. */
+  absorbed: Role
   caught: undefined
   runEnded: Role
 }
@@ -64,6 +71,8 @@ export class Bus {
     caught: new Set(),
     runEnded: new Set(),
     dash: new Set(),
+    pickup: new Set(),
+    absorbed: new Set(),
   }
   /** Subscribe. Returns a function that unsubscribes. */
   on<K extends keyof Events>(name: K, callback: (event: Events[K]) => void) {

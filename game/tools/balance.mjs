@@ -292,7 +292,8 @@ async function runCurve(vite, set) {
     for (const k of Object.keys(add)) data[k] = merge(data[k], add[k])
   }
   const loadSeeds = 40,
-    runSeeds = quick && !chaserOnly ? 40 : 200,
+    // `--seeds N`: survival seeds instead of the default (tuning only).
+    runSeeds = Number(process.argv[process.argv.indexOf('--seeds') + 1]) || (quick && !chaserOnly ? 40 : 200),
     minutes = Math.round(capTicks / (60 * c.hz)),
     perMin = 60 * c.hz
   // Mirrors the stairs rule in simulation.ts `advance` (0.55 of speed over 8 m at each end).
@@ -323,7 +324,7 @@ async function runCurve(vite, set) {
   const mixBands = {}
   for (const [skill, miss] of quick ? [] : Object.entries(skills)) {
     const zero = () => Array.from({ length: minutes }, () => Object.fromEntries([...kinds, 'stairs', 'hits', 'lanes'].map((k) => [k, 0])))
-    const acc = { runner: zero(), chaser: zero(), offered: new Array(minutes).fill(0), collected: new Array(minutes).fill(0) }
+    const acc = { runner: zero(), chaser: zero(), offered: new Array(minutes).fill(0), collected: new Array(minutes).fill(0), pickups: { runner: 0, chaser: 0 } }
     const bands = Array.from({ length: Math.ceil(minutes / 5) }, () => ({}))
     // Rules 7: blocking met and ticks spent per stage of the section (by role).
     const nStages = new Route(0, set).stages?.length ?? 0
@@ -357,6 +358,11 @@ async function runCurve(vite, set) {
           if (a.hit === c.hitTicks) acc[role][m].hits++
           const item = passed(route, before[role], a)
           if (!item) continue
+          // Rules 9: a pickup never blocks (and is no officer); count the role's own taken ones.
+          if (item.obstacle.kind === 'power') {
+            if (item.obstacle.for === role && item.lane === a.lane) acc.pickups[role]++
+            continue
+          }
           if (item.obstacle.kind === 'cash') {
             // Rules 9: a bundle is worth its value at the runner's combo when he reaches it.
             if (role === 'runner') acc.offered[m] += route.dash ? bundleValue(before.runner.combo ?? 0, route.dash) : c.bundle
@@ -388,7 +394,9 @@ async function runCurve(vite, set) {
     'chaser skilled v autopilot': { miss: 0.06, runner: 'pilot', chaser: 'bot' },
     'chaser casual v autopilot': { miss: 0.2, runner: 'pilot', chaser: 'bot' },
   }
-  const configs = chaserOnly ? chasers : quick ? pilots : {
+  // `--only <text>`: only the survival modes whose name contains the text (tuning only).
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : ''
+  const all = chaserOnly ? chasers : quick ? pilots : {
     'runner expert0 v autopilot': pilots['runner expert0 v autopilot'],
     'runner expert2 v autopilot': pilots['runner expert2 v autopilot'],
     'both skilled': { miss: 0.06, runner: 'bot', chaser: 'bot' },
@@ -397,6 +405,7 @@ async function runCurve(vite, set) {
     'runner casual v autopilot': { miss: 0.2, runner: 'bot', chaser: 'pilot' },
     ...chasers,
   }
+  const configs = Object.fromEntries(Object.entries(all).filter(([name]) => name.includes(only)))
   const survival = {}
   for (const [name, cfg] of Object.entries(configs)) {
     const alive = new Array(minutes).fill(0),
@@ -409,7 +418,7 @@ async function runCurve(vite, set) {
     let full = 0,
       passed30 = 0
     // Rules 9 counts over all runs: sprints, lunges, pickups, close calls, bundle cash and its combo part, touches.
-    const k9 = { sprints: 0, lunges: 0, pickups: 0, closeCalls: 0, cash: 0, comboCash: 0, touches: 0, lungeTouches: 0, minutes: 0 }
+    const k9 = { sprints: 0, lunges: 0, pickups: 0, radios: 0, shields: 0, absorbed: 0, closeCalls: 0, cash: 0, comboCash: 0, touches: 0, lungeTouches: 0, minutes: 0 }
     for (let seed = 0; seed < runSeeds; seed++) {
       const route = new Route(seed, set)
       const skip = skipper(route, seed, cfg.miss)
@@ -448,7 +457,14 @@ async function runCurve(vite, set) {
           if (lunged) k9.lunges++
           if ((R.combo ?? 0) > (R0.combo ?? 0)) k9.closeCalls++
           const item = passed(route, R0, R)
-          if (item?.obstacle.kind === 'power' && item.lane === R.lane) k9.pickups++
+          // Rules 9 pickups taken (the role's own, in its lane): runner shield or magnet, chaser radio.
+          if (item?.obstacle.kind === 'power' && item.obstacle.for === 'runner' && item.lane === R.lane) {
+            k9.pickups++
+            if (item.obstacle.id === 'shield') k9.shields++
+          }
+          const met = passed(route, C0, C)
+          if (met?.obstacle.kind === 'power' && met.obstacle.for === 'chaser' && met.lane === C.lane) k9.radios++
+          if (R.absorbed === s.tick) k9.absorbed++
           if (item?.obstacle.kind === 'cash' && item.lane === R.lane) {
             const v = bundleValue(R0.combo ?? 0, route.dash)
             k9.cash += v
@@ -520,7 +536,8 @@ async function runCurve(vite, set) {
     console.log(
       `R/C ratio from minute 3: min ${Math.min(...ratios).toFixed(2)}, max ${Math.max(...ratios).toFixed(2)}; ` +
         `cash offered per minute (mean over ${minutes} min) $${(acc.offered.reduce((a, b) => a + b, 0) / loadSeeds / minutes).toFixed(0)}, ` +
-        `collected $${(acc.collected.reduce((a, b) => a + b, 0) / loadSeeds / minutes).toFixed(0)}`,
+        `collected $${(acc.collected.reduce((a, b) => a + b, 0) / loadSeeds / minutes).toFixed(0)}` +
+        (acc.pickups.runner + acc.pickups.chaser ? `; pickups taken per minute: runner ${(acc.pickups.runner / loadSeeds / minutes).toFixed(2)}, chaser ${(acc.pickups.chaser / loadSeeds / minutes).toFixed(2)}` : ''),
     )
   }
   if (!quick) {
@@ -570,12 +587,12 @@ async function runCurve(vite, set) {
     )
   }
   if (route0.dash) {
-    console.log('\nRules 9 per minute of run (all runs): sprints, lunges, runner pickups, runner close calls, bundle cash got and its combo part; lunge share of touches (bribes and catches)')
+    console.log('\nRules 9 per minute of run (all runs): sprints, lunges, pickups taken (R runner shield/magnet, C chaser radio; absorbed hits of the shields taken), runner close calls, bundle cash got and its combo part; lunge share of touches (bribes and catches)')
     for (const n of names) {
       const k = survival[n].k9,
         pm = (v) => (v / k.minutes).toFixed(2)
       console.log(
-        `${n.padEnd(28)} sprints ${pm(k.sprints)}, lunges ${pm(k.lunges)}, pickups ${pm(k.pickups)}, close calls ${pm(k.closeCalls)}, ` +
+        `${n.padEnd(28)} sprints ${pm(k.sprints)}, lunges ${pm(k.lunges)}, pickups R ${pm(k.pickups)} C ${pm(k.radios)} (shield hits ${k.absorbed} of ${k.shields}), close calls ${pm(k.closeCalls)}, ` +
           `cash $${(k.cash / k.minutes).toFixed(0)} (combo $${(k.comboCash / k.minutes).toFixed(0)}); lunge touches ${k.lungeTouches} of ${k.touches}` +
           (k.touches ? ` (${((k.lungeTouches / k.touches) * 100).toFixed(1)} %)` : ''),
       )

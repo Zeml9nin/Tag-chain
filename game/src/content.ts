@@ -50,6 +50,10 @@ for (const [id, color] of [
 ] as const)
   content.obstacles.register({ id, color, kind: 'pedestrian' })
 content.obstacles.register({ id: 'bundle', kind: 'cash', color: 0x72be75 })
+// Rules 9 pickups (city-9): a shield and a magnet for the runner, a radio tip for the chaser. One colour each.
+content.obstacles.register({ id: 'shield', kind: 'power', for: 'runner', color: 0x3fa9ff })
+content.obstacles.register({ id: 'magnet', kind: 'power', for: 'runner', color: 0xff4a3d })
+content.obstacles.register({ id: 'radio', kind: 'power', for: 'chaser', color: 0xffc928 })
 content.themes.register({
   id: 'kyiv-day',
   cityId: 'kyiv',

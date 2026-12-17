@@ -1,4 +1,4 @@
-import { config as c, dash9, edge9, type DashLaw } from './config'
+import { config as c, dash9, edge9, pickup9, type DashLaw, type PickupLaw } from './config'
 import { Registry } from './registry'
 import { content } from './content'
 import type { Item } from './world'
@@ -108,6 +108,8 @@ export interface RouteSet {
   pilot?: readonly (readonly [number, number])[]
   /** Rules 9: the dash law (meter, sprint, lunge, close-call combo, bundle value by combo; see `DashLaw`). */
   dash?: DashLaw
+  /** Rules 9: what the pickups do (see `PickupLaw`); where they lie comes from the stage table (`Stage.power`, `radio`). */
+  pickups?: PickupLaw
 }
 /**
  * Rules 7: one stage of a run, from section `from` on (a runner at full speed passes about 6.1 sections a minute).
@@ -125,6 +127,12 @@ export interface Stage {
   cash: number
   /** Rules 8: chance that a section starts a metro run (see `metroLaw`); absent or 0: no metro in this stage. */
   metro?: number
+  /**
+   * Rules 9: chance per half slot of a runner pickup (shield or magnet) and of a chaser pickup (radio), see `pickups`.
+   * Absent or 0: none. Tables with pickups keep `rows` <= 8, so row salts (50 + row * 100 + n) stay below salt 900.
+   */
+  power?: number
+  radio?: number
 }
 const base7 = ['street', 'pavement', 'park', 'courtyard', 'turn']
 /** Rules 7 stage table of city-7 (docs/phase2/decision.md). Frozen with the set once released. */
@@ -142,6 +150,19 @@ export const stages7: readonly Stage[] = [
  * in at full speed), so the first one comes at a median of 2.6 minutes and by minute 5 in 95 % of runs (2,000 seeds) (docs/metro/decision.md, tests/metro.test.ts).
  */
 export const stages8: readonly Stage[] = stages7.map((s, k) => ({ ...s, metro: k >= 2 ? 0.15 : 0 }))
+/**
+ * Rules 9 stage table of city-9: city-8's stages plus pickups (`Stage.power`, `radio`; chance per half slot). S8 tuning
+ * (`balance.mjs --curve city-9`, bots): about 1.4-1.7 runner and 0.9-1.2 chaser pickups taken per minute of run
+ * (docs/overhaul-v4/plan.md S8). Chances fall where the extra bundles keep rows away (more half slots stay clear), and
+ * no radio comes before section 12 (about two minutes in): an early lunge ended casual runs at a median of 1.5 min.
+ * Unreleased.
+ */
+export const stages9: readonly Stage[] = stages8.map((s, k) => ({
+  ...s,
+  types: [...s.types],
+  power: [0.6, 0.55, 0.6, 0.75, 0.75, 0.45, 0.35][k],
+  radio: [0, 0, 0.6, 0.4, 0.4, 0.3, 0.25][k],
+}))
 /** Rules 7 chaser edge of city-7 by run minute. */
 export const edge7: readonly (readonly [number, number])[] = [
   [0, 0.015],
@@ -255,8 +276,8 @@ sets.register({
  * city-9 (not released, not current): city-8's data (weights, pressure, stage table, autopilot table) plus rules 9,
  * its dash law (`dash9`) and a higher chaser edge (`edge9`): a meter per actor, input `S` (wire code 3, recording v4)
  * sprints the runner or lunges the chaser, close calls build a combo that raises the bundle value (see `advance`).
- * Own copies of city-8's tables, so tuning city-9 never touches city-8. New runs and scripted recordings stay on
- * `current`.
+ * Own copies of city-8's tables, so tuning city-9 never touches city-8. Its stage table (`stages9`) adds the
+ * pickups (shield, magnet, radio; `pickup9`, see `pickups`). New runs and scripted recordings stay on `current`.
  */
 sets.register({
   id: 'city-9',
@@ -264,11 +285,12 @@ sets.register({
   rules: 9,
   ambush: 0.3,
   granny: 0.6,
-  stages: stages8.map((s) => ({ ...s, types: [...s.types] })),
+  stages: stages9,
   edge: edge9,
   pressure: { ...pressure7 },
   pilot: pilot8.map(([m, v]) => [m, v] as const),
   dash: dash9,
+  pickups: pickup9,
 })
 // A set carries a dash law exactly from rules 9 (`advance` reads it only there).
 for (const s of sets.all()) if (((s.rules ?? 1) >= 9) !== (s.dash !== undefined)) throw Error(s.id)
@@ -481,8 +503,31 @@ function populate(seed: number, index: number, section: Section, rules: number, 
     }
   else if (rules >= 5 && random(500) < chance)
     grandmother(random, start + ((Math.floor(random(501) * (rows - 1)) + 1) * length) / rows, items, 500, ['scarf', 'beret'])
+  if (st && rules >= 9) pickups(seed, start, items, st, spacing)
   if (van) stage(seed, index, items, van, ambushFor(rules))
   items.sort((a, b) => a.z - b.z)
+}
+/** Rules 9: metres from a half slot to its pickups (F5: never on the half slot's own bundle) and the clear stretch round one. */
+export const pickupLaw = { offset: 3, clear: 3 }
+/**
+ * Rules 9 pickups of one section (see `Stage.power`, `radio`): on each half slot k (halfway between two regular cash
+ * slots, as the extra bundles), seeded by k: a runner pickup `offset` metres after it (salt 900 chance, 901 lane, 902
+ * shield or magnet) and a chaser radio `offset` metres before it (903 chance, 904 lane). Added after every other item of
+ * the section, so rows, people and bundles lie exactly as without pickups (F5: no two items share a z); a pickup is
+ * dropped where any other item that is not a bundle stands within `clear` metres (it never stands in a row or a person),
+ * and a van's stretch removes it with the rows. Pickups never block anyone (`blocks`), so every lane stays free.
+ */
+function pickups(seed: number, start: number, items: Item[], st: Stage, spacing: number) {
+  const add = (k: number, z: number, chance: number, salt: number, id: () => string) => {
+    if (z < start || z >= start + length || !(sample(seed, k, salt) < chance)) return
+    if (items.some((a) => a.z === z || (a.obstacle.kind !== 'cash' && Math.abs(a.z - z) < pickupLaw.clear))) return
+    items.push({ z, lane: Math.floor(sample(seed, k, salt + 1) * 3) - 1, obstacle: content.obstacles.get(id()) })
+  }
+  for (let k = Math.max(1, Math.floor((start - c.lead) / spacing - 0.5)); c.lead + (k + 0.5) * spacing - pickupLaw.offset < start + length; k++) {
+    const half = c.lead + (k + 0.5) * spacing
+    add(k, half + pickupLaw.offset, st.power ?? 0, 900, () => (sample(seed, k, 902) < 0.5 ? 'shield' : 'magnet'))
+    add(k, half - pickupLaw.offset, st.radio ?? 0, 903, () => 'radio')
+  }
 }
 /**
  * Rules 5: one grandmother against the chaser, halfway between two officer rows (never in an officer's row),
@@ -583,6 +628,8 @@ export class Route {
   readonly pilot?: readonly (readonly [number, number])[]
   /** Rules 9: the dash law, if the set has one (`advance` reads it). */
   readonly dash?: DashLaw
+  /** Rules 9: the pickups' effects, if the set has them (`advance` reads them). */
+  readonly pickups?: PickupLaw
   /** Make no future sections beyond the adjacent window. */
   constructor(
     readonly seed: number,
@@ -598,7 +645,10 @@ export class Route {
       this.pressure = sets.get(set).pressure
     }
     if (this.rules >= 8) this.pilot = sets.get(set).pilot
-    if (this.rules >= 9) this.dash = sets.get(set).dash
+    if (this.rules >= 9) {
+      this.dash = sets.get(set).dash
+      this.pickups = sets.get(set).pickups
+    }
     this.focus(0)
   }
   /** Adjacent pairs use disjoint groups so a change is guaranteed without storing history. */

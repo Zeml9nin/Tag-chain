@@ -36,9 +36,9 @@ function finished(role: RunRecording['role'], setId: string, inputs: [number, Ac
 it('city-9 is city-8 data plus rules 9, the dash law and its own edge; new runs stay on city-8', () => {
   expect(current).toBe('city-8')
   const { id: _a, rules: r8, ...eight } = sets.get('city-8')
-  const { id: _b, rules: r9, dash, edge, ...nine } = sets.get('city-9')
+  const { id: _b, rules: r9, dash, edge, pickups: _p, ...nine } = sets.get('city-9')
   expect([r8, r9]).toEqual([8, 9])
-  expect({ ...nine, edge: eight.edge }).toEqual(eight)
+  expect({ ...nine, edge: eight.edge, stages: nine.stages!.map(({ power: _w, radio: _r, ...st }) => st) }).toEqual(eight)
   expect(edge).toBe(edge9)
   // Own copies (S5): tuning city-9's tables never changes city-8's objects.
   for (const k of ['weights', 'stages', 'pressure', 'pilot'] as const) expect(nine[k]).not.toBe(eight[k])
@@ -523,7 +523,7 @@ it('city-9 digest is pinned (re-pinned on purpose while city-9 is unreleased: S5
       a.focus(i * length)
       b.focus(i * length)
       people += b.at(i).items.filter((it) => it.against === 'chaser').length
-      expect(JSON.stringify([b.at(i).van, timing(b.at(i).items, edge9)])).toBe(JSON.stringify([a.at(i).van, timing(a.at(i).items, a.edge!)]))
+      expect(JSON.stringify([b.at(i).van, timing(b.at(i).items.filter((it) => it.obstacle.kind !== 'power'), edge9)])).toBe(JSON.stringify([a.at(i).van, timing(a.at(i).items, a.edge!)]))
     }
   }
   expect(people).toBeGreaterThan(0)
@@ -535,7 +535,7 @@ it('city-9 digest is pinned (re-pinned on purpose while city-9 is unreleased: S5
     const run = live(seed, 4 * 60 * c.hz)
     eat(JSON.stringify([run.state, run.runner.inputs, run.chaser.inputs]))
   }
-  expect((h >>> 0).toString(16)).toBe('1a3c1f79')
+  expect((h >>> 0).toString(16)).toBe('4562f62a')
 }, 60000)
 
 it('city-9 fixture: the stored pair (sprints, lunges, combo cash) replays to its pinned end', () => {
