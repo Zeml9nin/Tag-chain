@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import * as T from 'three'
 import { humanFiles, source } from './mh'
 import { prefetchHeroes } from './hero'
 
@@ -8,17 +7,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Record the URLs mh.ts asks for, without a network or an image decoder. */
+/** Record the URLs mh.ts asks for, without a network or an image decoder (atlases are fetched as Blobs). */
 function record() {
   const fetched: string[] = [],
     images: string[] = []
   vi.stubGlobal('fetch', (u: string) => {
-    fetched.push(u)
-    return Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) })
-  })
-  vi.spyOn(T.ImageLoader.prototype, 'loadAsync').mockImplementation((u: string) => {
-    images.push(u)
-    return Promise.resolve({} as HTMLImageElement)
+    ;(u.endsWith('.webp') ? images : fetched).push(u)
+    return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)), blob: () => Promise.resolve(new Blob()) })
   })
   return { fetched, images }
 }
@@ -48,6 +43,14 @@ it("source('mh-runner', 'medium') downloads the 1k files, max the 2048 ones; cac
   await max
   expect(images.slice(2)).toEqual([expect.stringMatching(/\/mh-runner\.webp/), expect.stringMatching(/\/mh-runner_n\.webp/)])
   expect(fetched).toEqual([expect.stringMatching(/\/mh-runner\.bin/)])
+  // Only the last tier's atlases stay per figure: max dropped the medium ones, so medium downloads them again.
+  expect(source('mh-runner', 'max')).toBe(max)
+  const again = source('mh-runner', 'medium')
+  expect(again).not.toBe(medium)
+  await again
+  expect(images.slice(4)).toEqual([expect.stringMatching(/\/mh-runner-1k\.webp/), expect.stringMatching(/\/mh-runner_n-512\.webp/)])
+  expect(source('mh-runner', 'medium')).toBe(again)
+  expect(fetched).toHaveLength(1)
 })
 
 it('prefetch starts the files of the given tier only; lite and no tier start nothing', async () => {

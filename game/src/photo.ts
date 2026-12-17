@@ -20,19 +20,31 @@ export function progress() {
 const cache = new Map<string, Promise<Looks>>()
 /** Looks that finished downloading, by theme id. */
 export const loaded = new Map<string, Looks>()
-/** Load the photo looks for a theme and both characters, once per theme. Rejects if any download fails. */
+/** Counts `resetLooks` calls: a load started before one does not fill `loaded` for the next run. */
+let generation = 0
+/**
+ * The run's view is gone: forget its looks. Their textures were made for that view's renderer and their decoded
+ * images closed after upload (skins/kit.ts), so the next view builds new looks from the downloads kept by kit.ts.
+ */
+export function resetLooks() {
+  cache.clear()
+  loaded.clear()
+  generation++
+}
+/** Load the photo looks for a theme and both characters, once per theme and run. Rejects if any download fails. */
 export function loadLooks(themeId: string): Promise<Looks> {
   let pending = cache.get(themeId)
   if (!pending) {
     const theme = content.themes.get(themeId)
     const role = (r: Role) => content.characters.get(r).photo?.()
-    pending = Promise.all([theme.photo?.(), role('runner'), role('chaser')]).then(([street, runner, chaser]) => {
+    const at = generation
+    const made = Promise.all([theme.photo?.(), role('runner'), role('chaser')]).then(([street, runner, chaser]) => {
       const looks = { street, runner, chaser }
-      loaded.set(themeId, looks)
+      if (at === generation) loaded.set(themeId, looks)
       return looks
     })
-    pending.catch(() => cache.delete(themeId))
-    cache.set(themeId, pending)
+    made.catch(() => cache.get(themeId) === made && cache.delete(themeId))
+    cache.set(themeId, (pending = made))
   }
   return pending
 }
