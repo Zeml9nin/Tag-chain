@@ -1,7 +1,7 @@
 import { Route, sets, current } from './routes'
 import { encode, unpack } from './wire'
 import { courseRevision, pose } from './world'
-import { steer, autopilot } from './bot'
+import { steer, autopilot, dash } from './bot'
 import { config as c, capTicks } from './config'
 import { content, defaults, home } from './content'
 import { advance, actor, course, initial } from './simulation'
@@ -96,8 +96,14 @@ export function reader(recording: RunRecording) {
  */
 export function opponent(recording: RunRecording, route: Route) {
   const read = reader(recording)
+  // Rules 9: a scripted chaser (`meta.bot`, generated without a runner) adds the bots' lunge to his recorded inputs.
+  const bot = (recording.meta as { bot?: boolean }).bot === true && recording.role === 'chaser' && route.rules >= 9
   return (state: ReturnType<typeof initial>) =>
-    state.tick < recording.durationTicks ? read(state.tick) : autopilot(state, recording.role, route)
+    state.tick < recording.durationTicks
+      ? bot
+        ? [...read(state.tick), ...dash(state, 'chaser', route)]
+        : read(state.tick)
+      : autopilot(state, recording.role, route)
 }
 /**
  * Rules 8: start wallet of the scripted runner recordings (data of the scripted recordings, docs/phase2/decision.md,
@@ -120,6 +126,8 @@ function scripted(role: Role, seed: number, legacy = false, set = current) {
   // chaser on first launch meets the same runner before and after the recording ends, with a start wallet.
   const pilot = items instanceof Route && items.rules >= 8 && role === 'runner'
   if (pilot) r.startWallet = Math.max(r.startWallet, scriptedWallet)
+  // Rules 9: a scripted chaser lunges at replay, when he meets a runner (see `opponent`); v4 is new, so the field is too.
+  if (items instanceof Route && items.rules >= 9 && role === 'chaser') Object.assign(r.meta, { bot: true })
   for (let tick = 0; tick < r.durationTicks; tick++) {
     if (items instanceof Route) {
       items.focus(a.z)

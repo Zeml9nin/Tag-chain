@@ -77,13 +77,18 @@ export async function fetchBlob(url: string) {
  */
 export const bitmapOptions: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY' }
 
-type Run = { textures: Map<string, Promise<T.Texture>>; live: Map<T.Texture, Blob> }
-/** This run's textures by name, and every bitmap texture decoded in it with its file (to decode it again). */
-let run: Run = { textures: new Map(), live: new Map() }
-/** The run's view is gone: forget its textures (the view disposes them) and close any bitmap never uploaded. */
-export function endRun() {
-  const ended = run
-  run = { textures: new Map(), live: new Map() }
+/** One run's textures by name, and every bitmap texture decoded in it with its file (to decode it again). */
+export type Run = { textures: Map<string, Promise<T.Texture>>; live: Map<T.Texture, Blob>; ended?: boolean }
+/** A texture owner outside the live run (debug-probe.ts); end it with `endRun(owner)`. */
+export const newRun = (): Run => ({ textures: new Map(), live: new Map() })
+let run = newRun()
+/**
+ * The run's view is gone: forget its textures (the view disposes them) and close any bitmap never uploaded. A decode
+ * still in flight for the ended run closes its bitmap when it lands (`fromBlob`, `closed`).
+ */
+export function endRun(ended = run) {
+  if (ended === run) run = newRun()
+  ended.ended = true
   for (const t of ended.live.keys()) {
     const image = t.image as { close?: () => void } | null
     if (image && typeof image.close === 'function') {
@@ -103,11 +108,11 @@ function closed(t: T.Texture, owner: Run, width = 0, height = 0) {
     width,
     height,
     get complete() {
-      if (!asked && owner === run && owner.live.has(t)) {
+      if (!asked && !owner.ended && owner.live.has(t)) {
         asked = true
         void bitmap(owner.live.get(t)!).then((b) => {
           if (!b) return
-          if (owner !== run) return b.close()
+          if (owner.ended) return b.close()
           arm(t, b, owner)
           t.needsUpdate = true
         })
@@ -126,9 +131,20 @@ function arm(t: T.Texture, b: ImageBitmap, owner: Run) {
     t.image = closed(t, owner, width, height)
   }
 }
-/** Decode a file to an ImageBitmap with `bitmapOptions`; null when the browser has no createImageBitmap or refuses. */
+/**
+ * True when the browser decodes a Blob to an ImageBitmap with the options honoured. Safari before 17 (every iOS
+ * browser before iOS 17) and Firefox before 98 accept the call but ignore options such as imageOrientation without
+ * throwing, so they keep the image path (the same gate as three's GLTFLoader). An unknown WebKit version counts as old.
+ */
+export function bitmapDecodes(ua: string) {
+  const firefox = /Firefox\/(\d+)/.exec(ua)
+  if (firefox) return Number(firefox[1]) >= 98
+  if (/AppleWebKit/.test(ua) && !/Chrome|Android/.test(ua)) return Number(/(?:OS |Version\/)(\d+)/.exec(ua)?.[1] ?? 0) >= 17
+  return true
+}
+/** Decode a file to an ImageBitmap with `bitmapOptions`; null where the image path is used (see `bitmapDecodes`). */
 async function bitmap(file: Blob) {
-  if (typeof createImageBitmap !== 'function') return null
+  if (typeof createImageBitmap !== 'function' || !bitmapDecodes(typeof navigator === 'undefined' ? '' : navigator.userAgent)) return null
   try {
     return await createImageBitmap(file, bitmapOptions)
   } catch {
@@ -155,13 +171,19 @@ export async function imageTexture(file: Blob, color = true, repeat = false) {
 }
 /**
  * A texture from a file for this run: an ImageBitmap (see `bitmapOptions`) closed after its upload, or the old
- * image path when createImageBitmap is missing or throws (browsers that refuse an option).
+ * image path when createImageBitmap is missing, throws or is not trusted (see `bitmapDecodes`). A decode that lands
+ * after its run ended closes the bitmap at once and gives an empty texture (the ended view never draws it).
  */
 export async function fromBlob(file: Blob, color = true, repeat = false, owner = run) {
   const b = await bitmap(file)
   if (!b) return imageTexture(file, color, repeat)
   const t = new T.Texture()
   t.flipY = false
+  if (owner.ended) {
+    t.image = closed(t, owner, b.width, b.height)
+    b.close()
+    return setup(t, color, repeat)
+  }
   arm(t, b, owner)
   owner.live.set(t, file)
   return setup(t, color, repeat)

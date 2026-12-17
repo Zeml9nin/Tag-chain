@@ -230,3 +230,80 @@ it('hero atlases: one download per page, decoded per figure with the same option
   first.dispose()
   second.dispose()
 })
+
+it('a decode that lands after endRun closes its bitmap at once and is not armed into the ended run', async () => {
+  const { texture, endRun } = await kit()
+  let land!: () => void
+  decodeImpl = () =>
+    new Promise((resolve) => {
+      land = () => {
+        const b = { width: 4, height: 2, close: vi.fn() }
+        bitmaps.push(b)
+        resolve(b)
+      }
+    })
+  const pending = texture('faces')
+  await vi.waitFor(() => expect(createImageBitmap).toHaveBeenCalledTimes(1))
+  endRun()
+  land()
+  const t = await pending
+  expect(bitmaps[0].close).toHaveBeenCalledTimes(1)
+  expect(t.image).not.toBe(bitmaps[0])
+  expect(t.image.complete).toBe(false)
+  expect(t.onUpdate).toBeNull()
+  await Promise.resolve()
+  // Not decoded again for the ended run; the next run decodes its own copy.
+  expect(createImageBitmap).toHaveBeenCalledTimes(1)
+  decodeImpl = async () => {
+    const b = { width: 4, height: 2, close: vi.fn() }
+    bitmaps.push(b)
+    return b
+  }
+  expect((await texture('faces')).image).toBe(bitmaps[1])
+})
+
+it('old WebKit (every iOS browser before 17, Safari before 17) and Firefox before 98 keep the image path', async () => {
+  const { bitmapDecodes } = await kit()
+  const ua = {
+    iosSafari16: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+    iosSafari17: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1.2 Mobile/15E148 Safari/604.1',
+    chromeAndroid: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+    macSafari16: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15',
+    macSafari17: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
+    firefox97: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:97.0) Gecko/20100101 Firefox/97.0',
+    firefox120: 'Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0',
+    criosIos16: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_7_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1',
+    criosIos17: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1',
+    chromeDesktop: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  }
+  const old = Object.entries(ua).filter(([, u]) => !bitmapDecodes(u)).map(([k]) => k)
+  expect(old).toEqual(['iosSafari16', 'macSafari16', 'firefox97', 'criosIos16'])
+  // Where the gate says old, the decode never asks for a bitmap.
+  vi.stubGlobal('navigator', { userAgent: ua.iosSafari16 })
+  const t = await (await kit()).texture('faces')
+  expect(createImageBitmap).not.toHaveBeenCalled()
+  expect(t.image).toBeInstanceOf(FakeImage)
+  expect(t.flipY).toBe(true)
+})
+
+it('a throwaway owner (debug-probe.ts) keeps its textures out of the live run and closes them when ended', async () => {
+  const { fromBlob, newRun, endRun, texture } = await kit()
+  const owner = newRun()
+  const t = await fromBlob(new Blob([new Uint8Array([1])]), true, false, owner)
+  expect(owner.live.has(t)).toBe(true)
+  endRun() // the live run ending does not touch the probe's texture
+  expect(bitmaps[0].close).not.toHaveBeenCalled()
+  endRun(owner)
+  expect(bitmaps[0].close).toHaveBeenCalledTimes(1)
+  // The live run is still usable and was not replaced by ending the probe's owner.
+  const live = await texture('faces')
+  endRun(owner)
+  expect(live.image).toBe(bitmaps[1])
+})
+
+it('the pixel probe lives in its own lazily loaded module (not in the debug.ts chunk)', async () => {
+  const { readFileSync } = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(u: URL, e: string): string }
+  const source = readFileSync(new URL('../src/debug.ts', import.meta.url), 'utf8')
+  expect(source).not.toMatch(/^import /m)
+  expect(source).toMatch(/import\('\.\/debug-probe'\)/)
+})

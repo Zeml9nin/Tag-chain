@@ -407,6 +407,25 @@ if (process.argv[4] === 'loading') {
   await server.close()
   process.exit(0)
 }
+if (process.argv[4] === 'dash') {
+  // Rules 9 HUD (docs/overhaul-v4 S6): a city-9 runner run on the autopilot at 4x time, the dash meter ring after about 40 s.
+  const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 1, locale: 'en-GB', hasTouch: true, isMobile: true })
+  page.on('pageerror', (e) => console.error(e.message))
+  await page.addInitScript(() => localStorage.setItem('tag-chain.hints', 'runner,chaser'))
+  await page.goto(base + '?tier=' + tiers[0] + '&debug&set=city-9')
+  await page.waitForSelector('#runner', { timeout: 120000 })
+  await page.evaluate(() => document.querySelector('#runner').click())
+  await page.waitForSelector('#dash', { timeout: 120000 })
+  await page.evaluate(() => Object.assign(window.tagChain, { auto: true, timeScale: 4 }))
+  await page.waitForFunction(() => window.tagChain.stats.tick >= 2400 || document.querySelector('article'), null, { timeout: 300000 })
+  await page.evaluate(() => (window.tagChain.paused = true))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: join(out, tiers[0] + '-dash-hud.jpg'), quality: 70 })
+  console.log(tiers[0], 'tick', await page.evaluate(() => window.tagChain.stats.tick), 'hud', await page.evaluate(() => document.querySelector('#dash').outerHTML))
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
 if (process.argv[4] === 'perf') {
   for (const tier of tiers) {
     const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true })
