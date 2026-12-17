@@ -37,3 +37,84 @@ export const config = {
 } as const
 /** Fixed run limit. */
 export const capTicks = config.hz * 60 * config.maxMinutes
+/**
+ * Rules 9 dash law: one meter per actor (integer energy 0..`max`) and the role's move on input `S` (runner sprint,
+ * chaser lunge), close-call combos and the bundle value by combo. Every rule reads only the actor's own state, its
+ * own inputs and the route, except the lunge's legality and its no-overtake clamp, which read the runner (rules 9,
+ * docs/overhaul-v4/plan.md S4, F2-F4). Design values (docs/overhaul-v4/prior/plan-gameplay.md (a)); a set carries
+ * them as `RouteSet.dash`, so balance `--try '{"dash":{...}}'` can tune them per set before the set is released.
+ */
+export interface DashLaw {
+  /** Meter capacity. */
+  readonly max: number
+  /** Meter at the run's start. */
+  readonly start: number
+  /** Fill law: +1 energy on every tick that is a multiple of `fill` (60 Hz: 10 per second, full from empty in 100 s). */
+  readonly fill: number
+  /** Runner sprint: energy cost, extra metres per second, active ticks. A hit ends it. */
+  readonly sprint: { readonly cost: number; readonly speed: number; readonly ticks: number }
+  /**
+   * Chaser lunge: energy cost, extra metres per second, active ticks, the largest gap in the same lane that allows it
+   * (else the press is a free no-op), then `recover` ticks at `slow` metres per second less unless a touch (bribe)
+   * or a hit ended the lunge. A touch or a hit also cancels a running recovery.
+   */
+  readonly lunge: {
+    readonly cost: number
+    readonly speed: number
+    readonly ticks: number
+    readonly range: number
+    readonly recover: number
+    readonly slow: number
+  }
+  /** Close call: own lane change at most this many ticks before passing a blocking row in an adjacent lane. */
+  readonly close: number
+  /** A combo ends this many ticks after its last close call. */
+  readonly combo: number
+  /** Energy per close call (both roles) and per bundle taken (runner). */
+  readonly closeEnergy: number
+  readonly cashEnergy: number
+  /** Bundle value by combo (index = combo, the last entry for every higher combo). */
+  readonly values: readonly number[]
+}
+/**
+ * Rules 9 dash law of city-9 (see `DashLaw`). Unreleased: S12 freezes it with the set. S5 tuning (`balance.mjs --curve
+ * city-9`, docs/overhaul-v4/plan.md S5) moved four design values: fill every 9 ticks (was 6: full in 150 s), lunge
+ * cost 1000 (was 600), no energy per close call (was 100: bots make several close calls a minute) and 40 per bundle
+ * (was 250), so a runner sprints about once in two minutes and a lunge finishes about a third of the catches.
+ * Frozen to its leaves: tuning makes copies (balance `--try`, tests).
+ */
+export const dash9: DashLaw = Object.freeze({
+  max: 1000,
+  start: 0,
+  fill: 9,
+  sprint: Object.freeze({ cost: 1000, speed: 2.5, ticks: 72 }),
+  lunge: Object.freeze({ cost: 1000, speed: 4, ticks: 24, range: 2.7, recover: 36, slow: 2 }),
+  close: 30,
+  combo: 240,
+  closeEnergy: 0,
+  cashEnergy: 40,
+  values: Object.freeze([100, 150, 150, 200]),
+})
+/**
+ * Rules 9 chaser edge of city-9 by run minute, `[from minute, metres per second]` (see `RouteSet.edge`): city-8's
+ * `edge7` raised from minute 2 to make up for the runner's sprints (each gains 3 m). S5 tuning, unreleased.
+ */
+export const edge9: readonly (readonly [number, number])[] = [
+  [0, 0.015],
+  [2, 0.06],
+  [8, 0.09],
+  [20, 0.1],
+]
+/**
+ * Rules 9 pickups (docs/overhaul-v4/plan.md S8): seeded route items of kind `power`, each for one role, taken by passing
+ * it in its lane. Runner: a shield absorbs his next obstacle hit within `shield` ticks (the hit still counts as a
+ * mistake for the chaser's pressure, F3), a magnet takes bundles in the lanes next to his for `magnet` ticks. Chaser:
+ * a radio tip adds `radio` energy to his meter (capped at the meter's max). A set carries them as `RouteSet.pickups`.
+ */
+export interface PickupLaw {
+  readonly shield: number
+  readonly magnet: number
+  readonly radio: number
+}
+/** Rules 9 pickups of city-9 (see `PickupLaw`). Unreleased: S12 freezes them with the set. */
+export const pickup9: PickupLaw = { shield: 900, magnet: 600, radio: 500 }

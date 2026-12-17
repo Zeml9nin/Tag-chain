@@ -71,7 +71,11 @@ it('v2 fixture stays on the straight course, a recorded catch ends a v3 match', 
   Object.assign(a, { durationTicks: 93, result: 'chaser', setId: 'city-4' })
   b.setId = 'city-4'
   expect(playback(a, b)).toMatchObject({ tick: 93, result: 'chaser' })
-  expect(scriptedRecordings().every((s) => s.durationTicks > 2400 && s.setId === current)).toBe(true)
+  // Scripted recordings follow `current` by default and the set they are made for otherwise, so city-8 stays covered
+  // whichever set is current.
+  expect(scriptedRecordings().every((s) => s.setId === current)).toBe(true)
+  for (const [id, v] of [['city-8', 3], ['city-9', 4]] as const)
+    expect(scriptedRecordings(false, id).every((s) => s.durationTicks > 2400 && s.setId === id && s.v === v)).toBe(true)
 })
 it('survives 40 s, caps at 30 min and replays the compressed pair exactly', () => {
   const r = create('runner'),

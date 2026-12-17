@@ -99,6 +99,11 @@ export const strings = {
     best: 'Рекорд',
     newBest: 'Новий рекорд',
     closeCall: 'Близько!',
+    // Rules 9 HUD: the meter's move, its ready mark (swipe up / ↑) and the cash multiplier of a close-call combo.
+    dashRunner: 'Ривок',
+    dashChaser: 'Кидок',
+    dashReady: 'готово ↑',
+    combo: 'Готівка x{n}',
   },
   en: {
     first: 'TAG',
@@ -199,6 +204,10 @@ export const strings = {
     best: 'Best',
     newBest: 'New best',
     closeCall: 'Close!',
+    dashRunner: 'Sprint',
+    dashChaser: 'Lunge',
+    dashReady: 'ready ↑',
+    combo: 'Cash x{n}',
   },
 }
 /** Supported UI languages. */
