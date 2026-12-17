@@ -65,14 +65,15 @@ export function detect(frameMs: number, h: Hints): Tier {
 export function defaultTier(frameMs: number, h: Hints): Tier {
   return detect(frameMs, h) === 'lite' ? 'lite' : 'max'
 }
-const profiles = new Registry<{ id: Tier; pixelRatio: number; anisotropy: number }>()
-profiles.register({ id: 'lite', pixelRatio: 0, anisotropy: 1 })
-profiles.register({ id: 'medium', pixelRatio: 1.5, anisotropy: 4 })
-profiles.register({ id: 'max', pixelRatio: 1.65, anisotropy: 8 })
+/** fx: speed effects (visual/speedfx.ts): 0 none, 1 FOV kick, 2 FOV kick and speed lines. */
+const profiles = new Registry<{ id: Tier; pixelRatio: number; anisotropy: number; fx: 0 | 1 | 2 }>()
+profiles.register({ id: 'lite', pixelRatio: 0, anisotropy: 1, fx: 0 })
+profiles.register({ id: 'medium', pixelRatio: 1.5, anisotropy: 4, fx: 1 })
+profiles.register({ id: 'max', pixelRatio: 1.65, anisotropy: 8, fx: 2 })
 /** Use native resolution on small screens without multisampling the entire city. */
 export function options(tier: Tier, liteRatio: number) {
   const p = profiles.get(tier)
-  return { pixelRatio: p.pixelRatio || liteRatio, anisotropy: p.anisotropy, antialias: false }
+  return { pixelRatio: p.pixelRatio || liteRatio, anisotropy: p.anisotropy, antialias: false, fx: p.fx }
 }
 /** Highest pixel ratio of a screen on any tier: 1.5 on phones (touch screens), 2 elsewhere. */
 export function pixelCap(phone: boolean) {

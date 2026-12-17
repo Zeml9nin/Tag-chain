@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Pose, Tier } from '../look'
+import { fetchBlob, fromBlob } from '../skins/kit'
 import { pose, type Rig } from '../skins/poses'
 import { Gait, skeleton, styles, type BoneSpec, type Traits } from './gait'
 
@@ -222,28 +223,53 @@ function coverage(m: T.MeshStandardMaterial) {
 }
 
 /**
- * Downloaded and decoded files per figure, kept for the page's life: a new run builds its figure from them instead of
- * fetching and decoding the files again, so the swap is quick and runs do not pile up loads. Only read, never changed.
+ * Downloaded files per figure, kept compressed for the page's life: a new run decodes its figure's atlases from them
+ * (skins/kit.ts `fromBlob`) instead of fetching the files again, so the swap is quick and runs do not pile up loads.
  */
-const downloads = new Map<HumanName, Promise<[ArrayBuffer, HTMLImageElement, HTMLImageElement]>>()
+const downloads = new Map<string, Promise<[ArrayBuffer, Blob, Blob]>>()
+/** Meshes per figure: the same file on every tier, so a tier change does not fetch it again. */
+const meshes = new Map<HumanName, Promise<ArrayBuffer>>()
 
-export function source(name: HumanName) {
-  let f = downloads.get(name)
+/**
+ * Files of a figure on a tier. Max loads the full atlases (colour 2048, normals 1024 for the heroes); the other
+ * tiers load the medium copies (colour 1024, normals 512, made by tools/make-humans.mjs) when the figure has them.
+ */
+export function humanFiles(name: HumanName, tier: Tier) {
+  const half = tier !== 'max' && !!url(name + '-1k.webp') && !!url(name + '_n-512.webp')
+  return {
+    bin: url(name + '.bin'),
+    colour: url(half ? name + '-1k.webp' : name + '.webp'),
+    normals: url(half ? name + '_n-512.webp' : name + '_n.webp'),
+  }
+}
+
+/**
+ * Download a figure's files for a tier, once per page (cache key: name and tier). Only the last tier asked for is
+ * kept per figure: a tier change drops the other tier's compressed atlases (the mesh, the same on every tier, stays).
+ */
+export function source(name: HumanName, tier: Tier) {
+  const key = name + ':' + tier
+  let f = downloads.get(key)
   if (!f) {
-    const loader = new T.ImageLoader()
-    f = Promise.all([fetch(url(name + '.bin')).then((r) => r.arrayBuffer()), loader.loadAsync(url(name + '.webp')), loader.loadAsync(url(name + '_n.webp'))])
-    f.catch(() => downloads.delete(name))
-    downloads.set(name, f)
+    const files = humanFiles(name, tier)
+    let mesh = meshes.get(name)
+    if (!mesh) {
+      mesh = fetch(files.bin).then((r) => r.arrayBuffer())
+      mesh.catch(() => meshes.delete(name))
+      meshes.set(name, mesh)
+    }
+    f = Promise.all([mesh, fetchBlob(files.colour), fetchBlob(files.normals)])
+    f.catch(() => downloads.get(key) === f && downloads.delete(key))
+    for (const k of downloads.keys()) if (k.startsWith(name + ':') && k !== key) downloads.delete(k)
+    downloads.set(key, f)
   }
   return f
 }
 
 export async function loadHuman(name: HumanName, anisotropy = 4, tier: Tier = 'medium') {
-  const [buffer, colour, normals] = await source(name)
-  const map = new T.Texture(colour),
-    normalMap = new T.Texture(normals)
-  map.needsUpdate = normalMap.needsUpdate = true
-  map.colorSpace = T.SRGBColorSpace
+  const [buffer, colour, normals] = await source(name, tier)
+  // Decoded for this figure only (closed after upload); dispose() below frees them with the figure.
+  const [map, normalMap] = await Promise.all([fromBlob(colour, true), fromBlob(normals, false)])
   map.anisotropy = anisotropy
   const d = decode(buffer)
   // Max tier: the richer index list when the file has one; medium: the first list.

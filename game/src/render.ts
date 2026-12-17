@@ -4,19 +4,22 @@ import { flat as character } from './skins/people'
 import { Route, length } from './routes'
 import { frame as pathFrame, width } from './path'
 import { scenery } from './scenery'
-import { ceilingAt, ground, head, placeAt, places, tail } from './places'
+import { ceilingAt, gradeOf, ground, head, placeAt, places, tail } from './places'
 import { config } from './config'
 import { options, pixelCap } from './tier'
 import { lookBack } from './skins/poses'
 import { debug } from './debug'
 import { probe } from './probe'
 import type { Design, Model, Street, Tier } from './look'
-import type { Looks } from './photo'
+import { resetLooks, type Looks } from './photo'
+import { endRun } from './skins/kit'
 import type { initial, Item } from './simulation'
 import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
 import { day, lookAt, newLook, runDay, weathers } from './visual/daytime'
 import type { Step } from './loading'
+import type { Particles } from './visual/particles'
+import { speedFx } from './visual/speedfx'
 /**
  * A single scene owner for the title screen or a run. The lite tier, or a theme without a photo look,
  * draws the original flat street and characters; medium and max draw the downloaded photo looks.
@@ -54,6 +57,9 @@ export function render(
     return look ? look.build(scene, designs[role], tier) : character(scene, designs[role])
   }
   const models = { runner: model('runner'), chaser: model('chaser') }
+  // Medium and max: one instanced pool of small particles in the scene (not in the figures, which are swapped).
+  let pfx: Particles | undefined
+  if (photo) void import('./visual/particles').then((m) => !disposed && (pfx = m.particles(tier)) && scene.add(pfx.mesh))
   // Medium and max: the MakeHuman runner and chaser replace the photo figures once loaded (see `heroes` below).
   let disposed = false
   const heroes: { light(k: number): void; dispose(): void }[] = []
@@ -141,7 +147,9 @@ export function render(
     look = newLook(),
     open = new T.Color(),
     warm = new T.Color(1, 0.7, 0.4).multiplyScalar(0.95),
-    white = new T.Color(1, 1, 1)
+    white = new T.Color(1, 1, 1),
+    exposure = renderer.toneMappingExposure,
+    graded = { z: 0, exposure: 1, mix: 0, haze: new T.Color(1, 1, 1) }
   /** tick null: the title screen, always the afternoon in clear weather. */
   function atmosphere(z: number, tick: number | null) {
     const place = placeAt(route, z)
@@ -161,6 +169,7 @@ export function render(
     }
     for (let i = 0; i < heroes.length; i++) heroes[i].light(place.light)
     day.night = look.night
+    city.glow(look.lamp)
     day.fill.value.copy(look.fill)
     day.sun.value.copy(look.sun)
     day.lamp.value.copy(warm).multiplyScalar(look.lamp)
@@ -178,6 +187,16 @@ export function render(
       scene.fog.near = Math.min(fog.near * place.fog[0], scene.fog.far * 0.5)
       open.setRGB(1, 1, 1).lerp(look.fog, sky)
       scene.fog.color.copy(fog.color).multiply(open).lerp(tint.setHex(place.tint), place.mix)
+      // G6: the place's exposure and haze (places.ts grades), eased over a few metres; a seek or the title snaps.
+      const g = gradeOf(place.id),
+        moved = Math.abs(z - graded.z),
+        k = tick === null || moved > 12 ? 1 : 1 - Math.exp(-moved / 6)
+      graded.z = z
+      graded.exposure += (g.exposure - graded.exposure) * k
+      graded.mix += (g.mix - graded.mix) * k
+      graded.haze.lerp(tint.setHex(g.haze), k)
+      renderer.toneMappingExposure = exposure * graded.exposure
+      scene.fog.color.lerp(graded.haze, graded.mix * sky)
     }
     if (!photo) {
       // Lite: unlit flat surfaces take a mean of fill, sun and lamps (no pools); the page sky behind the canvas is
@@ -190,9 +209,12 @@ export function render(
     }
     return place
   }
+  // Speed feel (medium FOV kick, max also speed lines); lite has none.
+  const fx = opts.fx ? speedFx(opts.fx, camera, scene) : undefined
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.fov = camera.aspect < 0.7 ? 65 : 54
+    fx?.rebase()
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio, opts.pixelRatio, pixelCap(phone)))
     renderer.setSize(innerWidth, innerHeight)
@@ -269,6 +291,7 @@ export function render(
       model.root.visible = r === role || (Math.abs(d - z) < 55 && (angle !== 0 || d > z - 0.25 || a.lane !== player.lane))
       if (debug.pose) model.animate(debug.pose, 1.22, debug.pose === 'rise' ? 0.5 : 0.84)
     }
+    pfx?.watch(state, models.runner.root.position, models.chaser.root.position, dt)
     const arc = Math.sin(angle / 2),
       radius = 5.7 - 2.55 * Math.min(1, arc * 2)
     const x = lane(role)
@@ -282,6 +305,7 @@ export function render(
     const height = Math.min(ground(route, z) + place.eye - 1.18 * arc * (place.eye / 3.05), ceilingAt(route, back) - 0.25)
     camera.position.set(eye.x, height, eye.z)
     camera.lookAt(aim.x, ground(route, ahead) + 1.03, aim.z)
+    fx?.update(player.z, state.tick, config.speed[role], (player.dashT ?? 0) > 0, !!state.result, dt)
     // Bundles are the runner's: they leave the street when the runner passes them, never at the chaser.
     cast(z, state.runner.lastZ, state.tick, eye, traffic, pedestrians, models.runner.root.position, state.result ? 0 : sub)
     debug.stats.section = route.typeAt(Math.floor(z / length)).id
@@ -297,7 +321,7 @@ export function render(
     try {
       const [{ loadHeroes, prefetchHeroes }, { reflections, blobTexture }] = await Promise.all([import('./visual/hero'), import('./visual/light')])
       // Once per page, whatever happens to this render: the files land early and only once (see mh.ts `source`).
-      prefetchHeroes()
+      prefetchHeroes(tier)
       if (disposed) return
       const env = reflections(renderer),
         blob = blobTexture()
@@ -336,8 +360,9 @@ export function render(
       for (const role of ['runner', 'chaser'] as const) {
         const old = models[role]
         old.root.removeFromParent()
-        // The street crowd keeps drawing with the shared faces and cloth sheets: do not drop them from the GPU.
-        release(old.root, retired, pedestrians ? [photo?.faces, looks.chaser?.cloth] : [])
+        // The crowd heads (title and run) keep drawing with the shared faces sheet, the street walkers also with the
+        // cloth sheet: do not drop them from the GPU (releaseScene frees them with the scene).
+        release(old.root, retired, [photo?.faces, pedestrians && looks.chaser?.cloth])
         pair[role].root.traverse((n) => n.layers.set(0))
         models[role] = pair[role]
         heroes.push(pair[role])
@@ -432,15 +457,20 @@ export function render(
     if (probe.renderer === renderer) probe.renderer = null
     window.removeEventListener('resize', resize)
     canvas.remove()
+    // Here and not in releaseScene (which may wait for the warm-up): the next view's loads start a fresh run cache.
+    endRun()
+    resetLooks()
     if (warming) void warming.then(releaseScene)
     else releaseScene()
   }
   function releaseScene() {
     heroParts.forEach((p) => p.dispose())
+    fx?.dispose()
     pedestrians?.dispose()
     tiles?.dispose()
     city.dispose()
     built.dispose()
+    pfx?.dispose()
     looks.runner?.dispose()
     looks.chaser?.dispose()
     photo?.normal?.dispose()

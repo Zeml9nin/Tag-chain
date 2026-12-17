@@ -27,6 +27,11 @@ export interface DashState {
   comboUntil?: number
   /** Tick of the actor's last own lane change (-1000 at the start: never -Infinity, which JSON turns into null). */
   moved?: number
+  /** Rules 9 pickups (set when taken, absent before): last tick of the runner's shield (0: used) and magnet. */
+  shieldUntil?: number
+  magnetUntil?: number
+  /** Rules 9: tick of the last hit the shield absorbed (`step` counts it as a mistake for the pressure, F3). */
+  absorbed?: number
 }
 /** Independent progress through a shared course. */
 export interface Actor extends DashState {
@@ -67,6 +72,8 @@ type Emit = <K extends keyof Events>(name: K, data: Events[K]) => void
  * the chaser only the chaser; vehicles and parked cars block both. Earlier rules: everything blocks both.
  */
 export function blocks(item: Item, role: Role, rules: number) {
+  // Rules 9: a pickup never blocks (see `advance`); no earlier set has one.
+  if (item.obstacle.kind === 'power') return false
   if (item.against) return item.against === role
   return rules < 5 || role === 'runner' || item.obstacle.kind !== 'officer'
 }
@@ -111,7 +118,10 @@ function charge(a: Actor, role: Role, actions: Action[], law: DashLaw, emit: Emi
 /**
  * Mutate a private actor copy. Passing a row consumes it even after a setback. Rules 9 (the route's `dash` law): the
  * meter, sprint, lunge and close-call combo of this actor (see `charge`); `other` is the runner, already advanced
- * this tick, when `a` is the chaser (omitted: a lunge never starts).
+ * this tick, when `a` is the chaser (omitted: a lunge never starts). Rules 9 pickups (the route's `pickups`): passing
+ * one of the actor's own role in its lane takes it. A shield absorbs the actor's next hit within its time (no
+ * setback, the sprint, lunge and combo go on; `absorbed` marks the tick), a magnet takes bundles in the next lanes too,
+ * a radio fills the meter. Own state, own inputs and the route only, so a recorded runner replays exactly (F2).
  */
 export function advance(
   a: Actor,
@@ -170,8 +180,18 @@ export function advance(
   while (a.next < rows.length && rows[a.next].z <= a.z + 1e-9) {
     const item = rows[a.next++]
     a.lastZ = item.z
+    if (item.obstacle.kind === 'power') {
+      const p = road ? items.pickups : undefined
+      if (!p || !law || item.obstacle.for !== role || item.lane !== a.lane) continue
+      if (item.obstacle.id === 'shield') a.shieldUntil = tick + p.shield
+      else if (item.obstacle.id === 'magnet') a.magnetUntil = tick + p.magnet
+      else a.dashE = Math.min(law.max, (a.dashE ?? 0) + p.radio)
+      emit('pickup', { role, id: item.obstacle.id })
+      continue
+    }
     if (item.obstacle.kind === 'cash') {
-      if (role === 'runner' && item.lane === a.lane) {
+      // Rules 9: a magnet takes bundles in the lanes next to the runner's too.
+      if (role === 'runner' && (item.lane === a.lane || (tick <= (a.magnetUntil ?? 0) && Math.abs(item.lane - a.lane) === 1))) {
         if (!law) a.wallet += c.bundle
         else {
           // Rules 9: the bundle's value grows with the combo, and it fills the meter.
@@ -185,6 +205,13 @@ export function advance(
     const { lane, open } = pose(item, tick)
     if (open) continue
     if (lane === a.lane) {
+      if (law && tick <= (a.shieldUntil ?? 0)) {
+        // Rules 9: the shield takes the hit once and is gone.
+        a.shieldUntil = 0
+        a.absorbed = tick
+        emit('absorbed', role)
+        continue
+      }
       a.z -= c.penalty
       a.hit = c.hitTicks
       a.knock = item.vehicle ? 57 : 19
@@ -229,7 +256,8 @@ export function step(
   const seven = items instanceof Route && items.rules >= 7
   advance(chaser, 'chaser', inputs.chaser, items, emit, tick, seven ? pressureAt(items as Route, state) : 0, runner)
   let free = state.free
-  if (seven && runner.hit === c.hitTicks) free = tick
+  // Rules 9 (F3): a hit the shield absorbed still ends the runner's error-free time.
+  if (seven && (runner.hit === c.hitTicks || runner.absorbed === tick)) free = tick
   let result: Role | null = null
   const crossed = (state.runner.z - state.chaser.z) * (runner.z - chaser.z) < 0
   // Rules 7: a runner at or behind the chaser is touched whatever the lanes, so a setback (or a chaser overtaking
@@ -263,7 +291,9 @@ export function step(
     taken: chaser.taken,
     hit: a.hit > 0,
     tick,
-    ...(a.dashE === undefined ? undefined : { energy: a.dashE, combo: a.combo, dashing: (a.dashT ?? 0) > 0 }),
+    ...(a.dashE === undefined
+      ? undefined
+      : { energy: a.dashE, combo: a.combo, dashing: (a.dashT ?? 0) > 0, shield: tick <= (a.shieldUntil ?? 0), magnet: tick <= (a.magnetUntil ?? 0) }),
   })
   if (!result && tick >= Math.min(endTick, capTicks)) result = endTick < capTicks ? endWinner : 'runner'
   if (result) emit('runEnded', result)

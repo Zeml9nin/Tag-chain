@@ -4,6 +4,9 @@
 // makehuman_system_assets_cc0.zip. Sources are never committed. Output: src/visual/humans/<name>.bin (mesh,
 // skeleton, weights), <name>.webp (colour atlas) and <name>_n.webp (normal atlas). The two heroes go through the bake
 // pass of make-humans-bake.mjs: colour alpha = ambient occlusion, normal alpha = roughness, two index lists (medium, max).
+// Medium-tier atlases of the two heroes: <name>-1k.webp (colour 1024) and <name>_n-512.webp (normals 512), made from
+// the shipped max-tier files at the end of a build, or alone (no sources needed, shipped files left untouched) with:
+// node tools/make-humans.mjs --medium
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,11 +15,43 @@ import { MeshoptSimplifier } from 'meshoptimizer'
 import { cap, density, hairPass, laid, merge, pool, raster, shaders, vertexNormals, vertexOcclusion } from './make-humans-bake.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+const out = join(here, '../src/visual/humans')
+/** Heroes with medium-tier atlases, and their sizes there (max keeps colour 2048, normals 1024). */
+const mediumHeroes = ['mh-runner', 'mh-chaser']
+const mediumSize = { colour: 1024, normals: 512 }
+/**
+ * Downscale one shipped atlas. Colour and alpha are filtered apart (straight, not premultiplied): the alpha holds
+ * ambient occlusion or roughness, not only coverage, and must not darken the colour. Same settings as the full build.
+ */
+async function downscale(from, to, side, quality) {
+  const rgb = await sharp(from).removeAlpha().resize(side, side, { kernel: 'lanczos3' }).raw().toBuffer()
+  const alpha = await sharp(from).extractChannel(3).resize(side, side, { kernel: 'lanczos3' }).raw().toBuffer()
+  const rgba = Buffer.alloc(side * side * 4)
+  for (let i = 0; i < side * side; i++) {
+    rgba[i * 4] = rgb[i * 3]
+    rgba[i * 4 + 1] = rgb[i * 3 + 1]
+    rgba[i * 4 + 2] = rgb[i * 3 + 2]
+    rgba[i * 4 + 3] = alpha[i]
+  }
+  // sharp writes no Exif, XMP or ICC data unless asked to (withMetadata), so the files carry no metadata.
+  await sharp(rgba, { raw: { width: side, height: side, channels: 4 } })
+    .webp({ quality, alphaQuality: 50, effort: 6, smartSubsample: true })
+    .toFile(to)
+}
+async function medium(names = mediumHeroes) {
+  for (const n of names.filter((n) => mediumHeroes.includes(n))) {
+    await downscale(join(out, n + '.webp'), join(out, n + '-1k.webp'), mediumSize.colour, 80)
+    await downscale(join(out, n + '_n.webp'), join(out, n + '_n-512.webp'), mediumSize.normals, 78)
+  }
+}
+if (process.argv.includes('--medium')) {
+  await medium()
+  process.exit(0)
+}
 const src = process.env.MH_SRC
 if (!src) throw new Error('Set MH_SRC to the folder with makehuman/ and sys/')
 const data = join(src, 'makehuman/makehuman/data')
 const sys = join(src, 'sys')
-const out = join(here, '../src/visual/humans')
 mkdirSync(out, { recursive: true })
 await MeshoptSimplifier.ready
 
@@ -1378,3 +1413,4 @@ const specs = [
 ]
 const only = process.argv.slice(2)
 for (const s of specs) if (!only.length || only.includes(s.name)) await build(s)
+await medium(only.length ? only : mediumHeroes)
