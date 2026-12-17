@@ -1,13 +1,24 @@
 import { config } from './config'
 import type { Action } from './types'
+/** Rules that carry the dash (`S`: runner sprint, chaser lunge; docs/overhaul-v4/plan.md S4, S6). */
+export const dashRules = 9
+/** F11: `S` reaches a run (and its recording) only on a route with rules >= `dashRules`; lane changes always do. */
+export const admit = (action: Action, rules: number) => action !== 'S' || rules >= dashRules
+/** Keyboard map: arrows and A/D steer; with the dash also Space, ArrowUp and W send `S`. */
+export function keyMap(dash = false): Record<string, Action> {
+  const keys: Record<string, Action> = { ArrowLeft: 'L', ArrowRight: 'R', KeyA: 'L', KeyD: 'R' }
+  if (dash) keys.Space = keys.ArrowUp = keys.KeyW = 'S'
+  return keys
+}
 /** A short thumb flick: at least this far (CSS px) and released within this many ms counts below `config.swipe`. */
 export const flick = { px: 12, ms: 250 }
 /**
  * Swipe recogniser on plain numbers (CSS px, ms), so tests can feed it points. One action per touch at most: it
  * decides on the move that crosses `config.swipe`, else on release for a quick flick. A cancelled touch (the phone
  * took it for its back or app-switch gesture) is judged like a release, without the time limit, so a lane change
- * the player started from the screen edge is not lost. A vertical swipe ends the touch without an action. A new
- * finger replaces the old one.
+ * the player started from the screen edge is not lost. A vertical swipe ends the touch without an action, except a
+ * swipe up when `dash` is on (rules 9), which sends `S` on the move only (F11: never on a release or cancel, so the
+ * phone's home gesture from the bottom edge is not a dash). A new finger replaces the old one.
  */
 export class Swipe {
   private id = -1
@@ -17,7 +28,10 @@ export class Swipe {
   private lastX = 0
   private lastY = 0
   /** `send` receives at most one action per touch. */
-  constructor(private send: (action: Action) => void) {}
+  constructor(
+    private send: (action: Action) => void,
+    private dash = false,
+  ) {}
   /** A finger touches: it becomes the tracked one. */
   down(id: number, x: number, y: number, t: number) {
     this.id = id
@@ -34,6 +48,7 @@ export class Swipe {
       dy = y - this.y
     if (Math.max(Math.abs(dx), Math.abs(dy)) < config.swipe) return
     if (Math.abs(dx) > Math.abs(dy)) this.send(dx > 0 ? 'R' : 'L')
+    else if (this.dash && dy < 0) this.send('S')
     this.id = -1
   }
   /** Release or cancel of the tracked finger: a quick flick, or a swipe the moves did not decide. */
@@ -57,14 +72,9 @@ function guard() {
     history.pushState({ tagChainRun: 1 }, '')
   } catch {}
 }
-/** Bind only while playing. */
-export function controls(canvas: HTMLCanvasElement, send: (action: Action) => void) {
-  const keys: Record<string, Action> = {
-    ArrowLeft: 'L',
-    ArrowRight: 'R',
-    KeyA: 'L',
-    KeyD: 'R',
-  }
+/** Bind only while playing. `dash`: the route has the dash (rules 9), so swipe up and Space/ArrowUp/W send `S`. */
+export function controls(canvas: HTMLCanvasElement, send: (action: Action) => void, dash = false) {
+  const keys = keyMap(dash)
   const controller = new AbortController()
   const options = { signal: controller.signal }
   window.addEventListener(
@@ -79,7 +89,7 @@ export function controls(canvas: HTMLCanvasElement, send: (action: Action) => vo
   )
   if (!(history.state as { tagChainRun?: number } | null)?.tagChainRun) guard()
   window.addEventListener('popstate', guard, options)
-  const swipe = new Swipe(send)
+  const swipe = new Swipe(send, dash)
   canvas.addEventListener(
     'pointerdown',
     (e) => {

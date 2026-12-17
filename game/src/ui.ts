@@ -1,6 +1,7 @@
 import { strings, outcome, paid, funds as money, type Lang } from './strings'
 import { content, home } from './content'
-import { config as c } from './config'
+import { config as c, type DashLaw } from './config'
+import { bundleValue } from './simulation'
 import type { Bus, Role } from './types'
 import type { Tier } from './look'
 import { current, length, type Route } from './routes'
@@ -114,16 +115,17 @@ const speaker =
 /**
  * Display counters without replacing the canvas or intercepting swipes. Returns the function to call when the player
  * acts (it dismisses the first-run control hint). Everything here lives in `main` and on the run's bus, so the next
- * screen's innerHTML and the dropped bus release it.
+ * screen's innerHTML and the dropped bus release it. `law` (rules 9 only) adds the dash meter ring by the wallet line,
+ * the simulation's close-call combo and the cash multiplier; without it the HUD is the released one.
  */
-export function hud(bus: Bus, role: Role) {
+export function hud(bus: Bus, role: Role, law?: DashLaw) {
   const s = strings[lang]
   // First run of this role: the control, then two of the role's real rules (strings.hints), one at a time.
   const tips = hintsDue(localStorage, role) ? [help(), ...s.hints[role]] : []
   if (tips.length) markHints(localStorage, role)
   main.innerHTML = `<aside><div><b>${role === 'runner' ? s.runnerRole : s.chaserRole}</b>
     <b id="time"></b><b id="score"></b></div>
-    <div id="funds"><span></span></div>
+    <div id="funds"><span></span></div>${law ? '<div id="dash"><i></i><span></span><em></em></div>' : ''}
     <div><span>${role === 'runner' ? s.danger : s.close}</span><meter min="0" max="1"></meter>
     <span id="gap"></span></div></aside><div id="sign"></div><div id="near" aria-hidden="true"></div><output></output><small>${tips.length ? '' : help()}</small><div id="edge"></div>
     ${tips.length ? `<div id="hint" role="status" class="swipe">${tips[0]}</div>` : ''}
@@ -220,12 +222,9 @@ export function hud(bus: Bus, role: Role) {
     // The money leaving (runner) or arriving (chaser) flashes the wallet readout.
     funds.animate([{ background: role === 'runner' ? '#ff4553' : '#22a84a' }, { background: '#ff455300' }], { duration: 600, easing: 'ease-out' })
   })
-  // This role's near miss: a short label at the left, x2, x3 while they keep coming within 4 s.
-  bus.on('nearMiss', (who) => {
-    // Only a late dodge is a close call: the simulation reports every pass beside an obstacle as a near miss.
-    if (who !== role || !closeCall(tick, actedAt)) return
+  /** The close-call label at the left: "Close!", then x2, x3 while they keep coming. */
+  const flash = (n: number) => {
     run.near++
-    const n = streak.hit(tick)
     near.textContent = s.closeCall + (n > 1 ? ' x' + n : '')
     near.animate(
       calm
@@ -233,7 +232,43 @@ export function hud(bus: Bus, role: Role) {
         : [{ transform: 'scale(1.35)', opacity: 0 }, { transform: 'scale(1)', opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }],
       { duration: 1100, easing: 'ease-out', fill: 'forwards' },
     )
+  }
+  // This role's near miss: x2, x3 while they keep coming within 4 s. Rules 9 shows the simulation's combo instead.
+  bus.on('nearMiss', (who) => {
+    // Only a late dodge is a close call: the simulation reports every pass beside an obstacle as a near miss.
+    if (law || who !== role || !closeCall(tick, actedAt)) return
+    flash(streak.hit(tick))
   })
+  // Rules 9: the meter ring (energy in 2% steps; `ready` once the role's sprint or lunge cost is covered, a pulse when
+  // full), the move's name, and the runner's cash multiplier while a combo raises the bundle value. Each DOM write
+  // happens only when its value changes.
+  const dash = main.querySelector<HTMLElement>('#dash')
+  const ring = dash?.firstElementChild as HTMLElement | undefined,
+    label = ring?.nextElementSibling,
+    mult = label?.nextElementSibling
+  const cost = law ? (role === 'runner' ? law.sprint.cost : law.lunge.cost) : 0
+  let step = -1,
+    ready: boolean | undefined,
+    full = false,
+    dashing = false,
+    combo = 0
+  const meterShow = (energy: number, next: number, on: boolean) => {
+    if (!law || !dash || !ring || !label || !mult) return
+    const q = Math.round((Math.min(energy, law.max) / law.max) * 50)
+    if (q !== step) ring.style.setProperty('--e', String((step = q) / 50))
+    if (energy >= cost !== ready) {
+      ready = energy >= cost
+      dash.classList.toggle('ready', ready)
+      label.textContent = (role === 'runner' ? s.dashRunner : s.dashChaser) + (ready ? ' ' + s.dashReady : '')
+    }
+    if (energy >= law.max !== full) dash.classList.toggle('full', (full = energy >= law.max))
+    if (on !== dashing) dash.classList.toggle('on', (dashing = on))
+    if (next === combo) return
+    if (next > combo) flash(next)
+    combo = next
+    const ratio = bundleValue(next, law) / law.values[0]
+    mult.textContent = role === 'runner' && ratio > 1 ? s.combo.replace('{n}', ratio.toLocaleString(lang)) : ''
+  }
   // The same event reads differently by role: help for the runner, an obstacle for the chaser.
   bus.on('help', (grandma) =>
     notify(role === 'runner' ? (grandma ? s.grandma : s.woman) : grandma ? s.grandmaBlocks : s.womanBlocks),
@@ -272,6 +307,7 @@ export function hud(bus: Bus, role: Role) {
     funds.classList.toggle('short', role === 'runner' && e.wallet < e.price)
     meter.value = 1 - Math.min(1, e.gap / (c.lead * 1.5))
     gap.textContent = e.gap.toFixed(1) + s.m
+    if (e.energy !== undefined) meterShow(e.energy, e.combo ?? 0, !!e.dashing)
   })
   bus.on('runEnded', (winner) => {
     main.querySelector('small')!.textContent = s.saving

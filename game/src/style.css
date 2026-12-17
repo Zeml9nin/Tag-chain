@@ -104,3 +104,14 @@ mark.best{display:inline-block;background:#ffdc2f;color:#101f42;padding:4px 10px
 .stats div{flex:1;background:#101f42b0;border-radius:10px;padding:6px 4px;line-height:1.2}
 .stats b{display:block;font:italic 900 20px Arial,sans-serif;color:#fff}
 .records{font-size:13px;color:#ffdc2f;margin:10px 0 0}
+/* Rules 9 dash meter: a ring filled to --e (0..1), green once the role's move is affordable, pulsing when full. */
+#dash{justify-content:flex-start;gap:8px;text-transform:none}
+#dash i{width:18px;height:18px;flex:none;border-radius:50%;background:conic-gradient(#ffdc2f calc(var(--e,0)*1turn),#ffffff33 0);
+-webkit-mask:radial-gradient(farthest-side,#0000 58%,#000 62%);mask:radial-gradient(farthest-side,#0000 58%,#000 62%)}
+#dash.ready{color:#7dff8e}
+#dash.ready i{background:conic-gradient(#7dff8e calc(var(--e,0)*1turn),#ffffff33 0)}
+#dash.full i{animation:pulse .8s ease-in-out infinite alternate}
+#dash.on i{background:#fff}
+#dash em{margin-left:auto;font:italic 900 13px Arial,sans-serif;color:#ffdc2f}
+@keyframes pulse{to{transform:scale(1.25)}}
+@media(prefers-reduced-motion:reduce){#dash.full i{animation:none}}
