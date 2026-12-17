@@ -292,6 +292,8 @@ sets.register({
   dash: dash9,
   pickups: pickup9,
 })
+// A set carries a dash law exactly from rules 9 (`advance` reads it only there).
+for (const s of sets.all()) if (((s.rules ?? 1) >= 9) !== (s.dash !== undefined)) throw Error(s.id)
 /** Set for new runs and the scripted recordings. Replays always use the set stored in the recording. */
 export const current = 'city-8'
 /** Grandmothers against the chaser (rules 5): timings in ticks and placement in metres. */

@@ -7,7 +7,7 @@ import { initial, step } from './simulation'
 import { autopilot, steer } from './bot'
 import { create, load, reader, opponent as follow, LocalRecordingStore, type RecordingStore } from './recordings'
 import { render } from './render'
-import { controls } from './input'
+import { admit, controls, dashRules } from './input'
 import { home } from './content'
 import { loadLooks, loaded, progress, type Looks } from './photo'
 import { Quality, throughput, readSetting, writeSetting, type Setting } from './tier'
@@ -19,6 +19,7 @@ import * as ui from './ui'
 import { cue, prepareMusic } from './audio/control'
 import { offline } from './offline'
 import { trial } from './trial'
+import { prefetch } from './skins/kit'
 
 const store: RecordingStore = new LocalRecordingStore(localStorage)
 let busy = false
@@ -163,9 +164,10 @@ async function title(error = false) {
   ui.menu(start, error, graphics())
   // Offline cache for repeat visits (docs/visual/offline): registered once the menu is up, never before first paint.
   offline()
-  // While the menu shows: download the run-only route sheets, so the loading screen before a run is mostly GPU work.
+  // While the menu shows: download the run-only route sheets (compressed, skins/kit.ts), so the loading screen before
+  // a run only decodes and uploads them. Not decoded here: the title's textures end with the title view.
   const street = loaded.get(home.theme)?.street
-  if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) street.detail(n).catch(() => {})
+  if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) prefetch(n)
 }
 async function start(role: Role) {
   if (busy) return
@@ -212,12 +214,19 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
   cue('chase')
   view.canvas.addEventListener('webglcontextlost', pressure, { once: true })
   const bus = new Bus()
-  const acted = ui.hud(bus, role)
+  // Rules 9: the dash meter in the HUD and `S` on swipe up / Space / ArrowUp / W; older sets never record `S` (F11).
+  const dash = items.rules >= dashRules
+  const acted = ui.hud(bus, role, dash ? items.dash : undefined)
   const pending: Action[] = []
-  const detach = controls(view.canvas, (action) => {
-    pending.push(action)
-    acted()
-  })
+  const detach = controls(
+    view.canvas,
+    (action) => {
+      if (!admit(action, items.rules)) return
+      pending.push(action)
+      acted()
+    },
+    dash,
+  )
   // Rules 5: the opponent follows its recording, then the autopilot; only a catch or the cap ends the run.
   const fresh = items.rules >= 5
   const recorded = reader(opponent)
