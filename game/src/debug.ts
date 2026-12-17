@@ -78,5 +78,7 @@ export const debug = {
     /** True once the MakeHuman runner and chaser replaced the photo figures (medium and max). */
     heroes: false,
   },
+  /** Capture tool only (tools/pixel-probe.mjs): texture bytes of an image through the old and the new decode path. */
+  pixelProbe: (bytes: number[], type: string) => import('./debug-probe').then((m) => m.pixelProbe(bytes, type)),
 }
 if (debug.on) Object.assign(globalThis, { tagChain: debug })
