@@ -288,7 +288,9 @@ export function render(
       model.root.position.set(p.x, ground(route, d), p.z)
       // The runner who got away stops and turns round to look back at the chaser.
       model.root.rotation.y = p.yaw + (r === 'runner' && state.result === 'runner' ? Math.PI * lookBack(after) : 0)
-      model.root.visible = r === role || (Math.abs(d - z) < 55 && (angle !== 0 || d > z - 0.25 || a.lane !== player.lane))
+      // Same lane and more than ~5 m behind: the other actor is behind the chase camera, so hide them.
+      // 0.25 m hid a chaser in the runner's lane for the whole final approach, including the tag.
+      model.root.visible = r === role || (Math.abs(d - z) < 55 && (angle !== 0 || d > z - 5.2 || a.lane !== player.lane))
       if (debug.pose) model.animate(debug.pose, 1.22, debug.pose === 'rise' ? 0.5 : 0.84)
     }
     pfx?.watch(state, models.runner.root.position, models.chaser.root.position, dt)
