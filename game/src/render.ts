@@ -4,7 +4,7 @@ import { flat as character } from './skins/people'
 import { Route, length } from './routes'
 import { frame as pathFrame, width } from './path'
 import { scenery } from './scenery'
-import { ceilingAt, ground, head, placeAt, places, tail } from './places'
+import { ceilingAt, gradeOf, ground, head, placeAt, places, tail } from './places'
 import { config } from './config'
 import { options, pixelCap } from './tier'
 import { lookBack } from './skins/poses'
@@ -143,7 +143,9 @@ export function render(
     look = newLook(),
     open = new T.Color(),
     warm = new T.Color(1, 0.7, 0.4).multiplyScalar(0.95),
-    white = new T.Color(1, 1, 1)
+    white = new T.Color(1, 1, 1),
+    exposure = renderer.toneMappingExposure,
+    graded = { z: 0, exposure: 1, mix: 0, haze: new T.Color(1, 1, 1) }
   /** tick null: the title screen, always the afternoon in clear weather. */
   function atmosphere(z: number, tick: number | null) {
     const place = placeAt(route, z)
@@ -163,6 +165,7 @@ export function render(
     }
     for (let i = 0; i < heroes.length; i++) heroes[i].light(place.light)
     day.night = look.night
+    city.glow(look.lamp)
     day.fill.value.copy(look.fill)
     day.sun.value.copy(look.sun)
     day.lamp.value.copy(warm).multiplyScalar(look.lamp)
@@ -180,6 +183,16 @@ export function render(
       scene.fog.near = Math.min(fog.near * place.fog[0], scene.fog.far * 0.5)
       open.setRGB(1, 1, 1).lerp(look.fog, sky)
       scene.fog.color.copy(fog.color).multiply(open).lerp(tint.setHex(place.tint), place.mix)
+      // G6: the place's exposure and haze (places.ts grades), eased over a few metres; a seek or the title snaps.
+      const g = gradeOf(place.id),
+        moved = Math.abs(z - graded.z),
+        k = tick === null || moved > 12 ? 1 : 1 - Math.exp(-moved / 6)
+      graded.z = z
+      graded.exposure += (g.exposure - graded.exposure) * k
+      graded.mix += (g.mix - graded.mix) * k
+      graded.haze.lerp(tint.setHex(g.haze), k)
+      renderer.toneMappingExposure = exposure * graded.exposure
+      scene.fog.color.lerp(graded.haze, graded.mix * sky)
     }
     if (!photo) {
       // Lite: unlit flat surfaces take a mean of fill, sun and lamps (no pools); the page sky behind the canvas is

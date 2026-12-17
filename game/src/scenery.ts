@@ -4,6 +4,7 @@ import { length, Route, type Section } from './routes'
 import { head, metroFloor, metroGround, places, stairs, steps, stepped, tail } from './places'
 import type { Tier, StreetLook } from './look'
 import { Mesher, type UV } from './skins/kit'
+import { lampCap, lampGlow } from './visual/lampglow'
 import { concourseBay, concourseColumns, concourseFirst, shopStart, shopUnit, stairWidth, stationEdge, trainPlan, undergroundFixtures, undergroundKinds, type Fixture } from './visual/underground'
 type V = [number, number, number]
 /** Order the lower corners as seen from the street. Increasing U then always points screen-right. */
@@ -146,6 +147,9 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     }
   const dummy = new T.Object3D(),
     color = new T.Color()
+  // Night glow over the lamp heads (medium and max; lite has no lamp heads to light).
+  const halo = lampGlow(lite ? 0 : lampCap(tier))
+  scene.add(halo.mesh)
   let tiles: ReturnType<typeof import('./visual/tiles').streetTiles> | undefined
   function illuminate(cache: NonNullable<typeof tiles>) {
     tiles = cache
@@ -229,6 +233,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     props.count = 0
     if (rods) rods.count = 0
     if (crowns) crowns.count = 0
+    halo.clear()
     const point = (x: number, y: number, d: number): V => {
       const p = path(x, d)
       return [p.x, y, p.z]
@@ -256,9 +261,15 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     }
     /** Upright round piece (pole, bollard, trunk): a box on lite. */
     const rod = (x: number, y: number, d: number, w: number, h: number, tint: number) => box(x, y, d, w, h, w, tint, 0, rods)
+    /** A glowing lamp head (lens) at path x, height y, distance d. */
+    const lens = (x: number, y: number, d: number) => {
+      const p = path(x, d)
+      halo.add(d, p.x, y, p.z)
+    }
     /** Street lamp at x on a pavement at height y: round pole, a dark head reaching towards the road, warm lens. */
     function lamp(x: number, y: number, d: number, toward: number) {
       tiles?.streetLamp(x + toward * 0.82, d)
+      lens(x + toward * 0.82, y + 4.64, d)
       rod(x, y + 2.4, d, 0.13, 4.8, 0x3d4247)
       box(x + toward * 0.6, y + 4.76, d, 1.1, 0.1, 0.26, 0x2c3035)
       box(x + toward * 0.82, y + 4.7, d, 0.56, 0.02, 0.2, 0xffedb5)
@@ -1069,6 +1080,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
               rod(e * x, 2.0, start + j, 0.1, 4.0, 0x2f3a30)
               box(e * x, 4.12, start + j, 0.26, 0.3, 0.26, 0x2f3a30)
               box(e * x, 4.1, start + j, 0.2, 0.22, 0.2, 0xffedb5)
+              lens(e * x, 4.1, start + j)
               box(e * x, 4.31, start + j, 0.34, 0.06, 0.34, 0x2f3a30)
             }
           for (const d of [start + 1, start + length - 1]) {
@@ -1126,6 +1138,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
                 if (k === 1 && !lite) {
                   box(e * 8.38, 3.3, a + 2, 0.24, 0.16, 0.36, 0x3a3d42)
                   box(e * 8.36, 3.2, a + 2, 0.2, 0.06, 0.3, 0xffedb5)
+                  lens(e * 8.2, 3.14, a + 2)
                   tiles?.streetLamp(e * 7.6, a + 2)
                 }
               }
@@ -1308,6 +1321,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
       }
     }
     for (const [mat, m] of surfaces) group.add(new T.Mesh(m.build(), mat))
+    halo.commit(z)
     props.instanceMatrix.needsUpdate = true
     if (props.instanceColor) props.instanceColor.needsUpdate = true
     for (const m of [rods, crowns])
@@ -1320,6 +1334,8 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
     rebuild,
     illuminate,
     prepare,
+    /** Night factor 0..1 of the lamp glow (render.ts atmosphere, every frame). */
+    glow: halo.fade,
     /** Lite: time-of-day tint of the unlit flat surfaces (a material colour, no new program). */
     tint(c: T.Color) {
       if (!lite) return
@@ -1339,6 +1355,7 @@ export function scenery(scene: T.Scene, route: Route, tier: Tier, photo?: Street
           ;(m.material as T.Material).dispose()
           m.dispose()
         }
+      halo.dispose()
     },
   }
 }
