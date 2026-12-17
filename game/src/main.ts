@@ -19,6 +19,7 @@ import * as ui from './ui'
 import { cue, prepareMusic } from './audio/control'
 import { offline } from './offline'
 import { trial } from './trial'
+import { prefetch } from './skins/kit'
 
 const store: RecordingStore = new LocalRecordingStore(localStorage)
 let busy = false
@@ -163,9 +164,10 @@ async function title(error = false) {
   ui.menu(start, error, graphics())
   // Offline cache for repeat visits (docs/visual/offline): registered once the menu is up, never before first paint.
   offline()
-  // While the menu shows: download the run-only route sheets, so the loading screen before a run is mostly GPU work.
+  // While the menu shows: download the run-only route sheets (compressed, skins/kit.ts), so the loading screen before
+  // a run only decodes and uploads them. Not decoded here: the title's textures end with the title view.
   const street = loaded.get(home.theme)?.street
-  if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) street.detail(n).catch(() => {})
+  if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) prefetch(n)
 }
 async function start(role: Role) {
   if (busy) return

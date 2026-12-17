@@ -11,7 +11,8 @@ import { lookBack } from './skins/poses'
 import { debug } from './debug'
 import { probe } from './probe'
 import type { Design, Model, Street, Tier } from './look'
-import type { Looks } from './photo'
+import { resetLooks, type Looks } from './photo'
+import { endRun } from './skins/kit'
 import type { initial, Item } from './simulation'
 import type { Role } from './types'
 import { heroesFor, streetFor } from './visual/tiers'
@@ -297,7 +298,7 @@ export function render(
     try {
       const [{ loadHeroes, prefetchHeroes }, { reflections, blobTexture }] = await Promise.all([import('./visual/hero'), import('./visual/light')])
       // Once per page, whatever happens to this render: the files land early and only once (see mh.ts `source`).
-      prefetchHeroes()
+      prefetchHeroes(tier)
       if (disposed) return
       const env = reflections(renderer),
         blob = blobTexture()
@@ -336,8 +337,9 @@ export function render(
       for (const role of ['runner', 'chaser'] as const) {
         const old = models[role]
         old.root.removeFromParent()
-        // The street crowd keeps drawing with the shared faces and cloth sheets: do not drop them from the GPU.
-        release(old.root, retired, pedestrians ? [photo?.faces, looks.chaser?.cloth] : [])
+        // The crowd heads (title and run) keep drawing with the shared faces sheet, the street walkers also with the
+        // cloth sheet: do not drop them from the GPU (releaseScene frees them with the scene).
+        release(old.root, retired, [photo?.faces, pedestrians && looks.chaser?.cloth])
         pair[role].root.traverse((n) => n.layers.set(0))
         models[role] = pair[role]
         heroes.push(pair[role])
@@ -432,6 +434,9 @@ export function render(
     if (probe.renderer === renderer) probe.renderer = null
     window.removeEventListener('resize', resize)
     canvas.remove()
+    // Here and not in releaseScene (which may wait for the warm-up): the next view's loads start a fresh run cache.
+    endRun()
+    resetLooks()
     if (warming) void warming.then(releaseScene)
     else releaseScene()
   }

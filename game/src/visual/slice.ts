@@ -6,7 +6,7 @@ import type { StreetLook, Tier } from '../look'
 import { places } from '../places'
 import { Route, current, length } from '../routes'
 import { crossRoads, scenery } from '../scenery'
-import { texture } from '../skins/kit'
+import { endRun, texture } from '../skins/kit'
 import { options } from '../tier'
 import { gaze, traits } from './gait'
 import { contactPatch } from './hero'
@@ -314,6 +314,7 @@ export async function start() {
     undo()
     rig.dispose()
     city.dispose()
+    endRun()
   })
   requestAnimationFrame(frame)
 }
