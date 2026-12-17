@@ -5,7 +5,8 @@ import { Route, current, length } from './routes'
 import {endurance} from './endurance'
 import { initial, step } from './simulation'
 import { autopilot, steer } from './bot'
-import { create, load, reader, opponent as follow, LocalRecordingStore, type RecordingStore } from './recordings'
+import { create, load, reader, opponent as follow, dailyOpponent, LocalRecordingStore, type RecordingStore } from './recordings'
+import { dailyOn, markDaily, readDaily, seedOf, shownStreak, today } from './daily'
 import { render } from './render'
 import { admit, controls, dashRules } from './input'
 import { home } from './content'
@@ -161,7 +162,7 @@ async function title(error = false) {
     cancelAnimationFrame(id)
     view.dispose()
   }
-  ui.menu(start, error, graphics())
+  ui.menu(start, error, graphics(), dailyOn ? shownStreak(readDaily(localStorage), today()) : undefined)
   // Offline cache for repeat visits (docs/visual/offline): registered once the menu is up, never before first paint.
   offline()
   // While the menu shows: download the run-only route sheets (compressed, skins/kit.ts), so the loading screen before
@@ -169,7 +170,8 @@ async function title(error = false) {
   const street = loaded.get(home.theme)?.street
   if (street?.detail) for (const n of ['shops', 'courtyard', 'park', 'underpass']) prefetch(n)
 }
-async function start(role: Role) {
+/** `daily`: today's daily run (city-9, the day's seed, the scripted daily opponent) instead of matchmaking. */
+async function start(role: Role, daily = false) {
   if (busy) return
   busy = true
   // One WebGL context at a time: the title scene goes before the run's is built behind the loading screen.
@@ -179,7 +181,8 @@ async function start(role: Role) {
   ui.loading(0)
   const music = prepareMusic('chase').catch(() => false)
   try {
-    const opponent = await store.pickOpponent(role, c.rating)
+    const day = today()
+    const opponent = daily ? dailyOpponent(role === 'runner' ? 'chaser' : 'runner', seedOf(day)) : await store.pickOpponent(role, c.rating)
     const recording = create(role, opponent)
     const balance = Number(localStorage.getItem('tag-chain.wallet.v2'))
     recording.startWallet = Number.isSafeInteger(balance) && balance >= 0 ? balance : 0
@@ -198,7 +201,7 @@ async function start(role: Role) {
       { state, role },
       [{ id: 'music', weight: 1, optional: true, timeout: musicWait, run: () => music }],
     )
-    play(recording, opponent, view, items)
+    play(recording, opponent, view, items, daily ? day : undefined)
   } catch (error) {
     console.error(error)
     void title(true)
@@ -206,7 +209,7 @@ async function start(role: Role) {
     busy = false
   }
 }
-function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<typeof render>, items: Route) {
+function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<typeof render>, items: Route, day?: string) {
   const rate = throughput(),
     activeTier = tier()
   const { role } = recording
@@ -277,6 +280,8 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
         try {
           localStorage.setItem('tag-chain.good.v3', activeTier)
         } catch {}
+      // A finished daily run counts for its day's streak (the day it started).
+      if (day && !test) markDaily(localStorage, day)
       // A debug stage start is a test: no recording, the wallet stays as it was.
       saving = test
         ? Promise.resolve(false)
@@ -328,7 +333,7 @@ function play(recording: RunRecording, opponent: RunRecording, view: ReturnType<
           a.z - (role === 'runner' ? c.lead : 0),
           recording.meta.depth,
           saved,
-          () => start(role),
+          () => start(role, !!day),
           () => title(),
           still,
           state.chaser.taken,

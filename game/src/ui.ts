@@ -71,8 +71,8 @@ export function loading(fraction: number, step = '') {
   main.querySelector('.pct')!.textContent = `${Math.floor(fraction * 100)}%`
   main.querySelector('.step')!.textContent = s.loadingSteps[step] ?? ''
 }
-/** Role selection. */
-export function menu(start: (role: Role) => void, error = false, graphics?: Graphics) {
+/** Role selection. `daily` (streak shown today) adds the daily run button: pressed, the role buttons start the daily run. */
+export function menu(start: (role: Role, daily?: boolean) => void, error = false, graphics?: Graphics, daily?: { streak: number; best: number }) {
   const s = strings[lang]
   document.documentElement.lang = lang
   document.title = s.first + ' ' + s.second + s.dot + s.name
@@ -87,13 +87,14 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
     <strong>${error ? s.error : s.name}</strong><div id="load" hidden><span></span></div></section>
     <footer><div class="buttons"><button id="runner">${s.runner}</button>
     <button id="chaser">${s.chaser}</button></div>
+    ${daily ? `<button id="daily" aria-pressed="false">${s.daily}${daily.streak ? s.dot + s.dailyStreak.replace('{n}', String(daily.streak)) : ''}${daily.best ? s.dot + s.best + ' ' + daily.best : ''}</button>` : ''}
     ${bests.length ? `<p class="records">${s.best}: ${bests.join(' &middot; ')}</p>` : ''}<p>${help()}</p><div class="opts"><label><input type="checkbox" id="music" ${musicOn() ? 'checked' : ''}>${s.music}</label>
     ${canVibrate() ? `<label><input type="checkbox" id="haptics" ${hapticsOn() ? 'checked' : ''}>${s.haptics}</label>` : ''}
     <button id="howto" type="button">${s.howto}</button></div>
     ${graphics ? graphicsControl(graphics) : ''}<p class="ver">v3.1 &middot; ${current}</p></footer>`
   button('#lang', () => {
     lang = lang === 'uk' ? 'en' : 'uk'
-    menu(start, error, graphics)
+    menu(start, error, graphics, daily)
   })
   const select = main.querySelector('select')
   if (select && graphics) select.onchange = () => graphics.change(select.value as Setting)
@@ -107,7 +108,14 @@ export function menu(start: (role: Role) => void, error = false, graphics?: Grap
     howto.textContent = s.howtoSet
     howto.disabled = true
   })
-  for (const role of ['runner', 'chaser'] as const) button('#' + role, () => start(role))
+  const day = main.querySelector<HTMLButtonElement>('#daily')
+  if (day) day.onclick = () => {
+    const on = day.getAttribute('aria-pressed') !== 'true'
+    day.setAttribute('aria-pressed', String(on))
+    if (on) day.textContent = s.dailyPick
+    else menu(start, error, graphics, daily)
+  }
+  for (const role of ['runner', 'chaser'] as const) button('#' + role, () => start(role, day?.getAttribute('aria-pressed') === 'true'))
 }
 /** Speaker icon of the sound button (music and effects): waves while sound is on, a cross when it is off (CSS shows one). */
 const speaker =

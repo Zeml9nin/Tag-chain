@@ -426,6 +426,25 @@ if (process.argv[4] === 'dash') {
   await server.close()
   process.exit(0)
 }
+if (process.argv[4] === 'daily') {
+  // Daily run button (docs/overhaul-v4 S11) on a 390 x 780 phone: the menu with a stored streak, then the button pressed.
+  const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 1, locale: 'en-GB', hasTouch: true, isMobile: true })
+  page.on('pageerror', (e) => console.error(e.message))
+  await page.addInitScript(() => {
+    const d = new Date(Date.now() - 864e5), p = (n) => String(n).padStart(2, '0')
+    localStorage.setItem('tag-chain.daily.v1', JSON.stringify({ last: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, streak: 3, best: 5 }))
+  })
+  await page.goto(base + '?tier=' + tiers[0])
+  await page.waitForSelector('#daily', { timeout: 120000 })
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: join(out, tiers[0] + '-daily-menu.jpg'), quality: 70 })
+  await page.evaluate(() => document.querySelector('#daily').click())
+  await page.screenshot({ path: join(out, tiers[0] + '-daily-pressed.jpg'), quality: 70 })
+  console.log(tiers[0], await page.evaluate(() => document.querySelector('#daily').outerHTML))
+  await browser.close()
+  await server.close()
+  process.exit(0)
+}
 if (process.argv[4] === 'perf') {
   for (const tier of tiers) {
     const page = await browser.newPage({ viewport: viewports[0], deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true })
